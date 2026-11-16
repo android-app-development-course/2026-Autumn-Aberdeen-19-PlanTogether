@@ -233,6 +233,74 @@ data class ReverseGeocodeResult(
         get() = configured && shortLabel != null
 }
 
+/**
+ * 「输个地名，让我跳过去」的一条结果。和后端的 GeoLocation 一一对应。
+ *
+ * [source] 区分来源，因为精度差很多：
+ * - "poi"：高德 POI 搜索，有名的地方（景点/餐厅/商场），带评分
+ * - "geo"：正向地理编码，纯地址（「北山街32号」）能到门牌级
+ *
+ * 所以 [zoomFor] 给 poi 用 16（能看清街区），geo 看 [level]：
+ * 门牌号/兴趣点给 17，区县只给 13 —— 硬拉到 17 会显示一片没有名字的地块。
+ */
+data class GeoLocation(
+    val name: String? = null,
+    val address: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val source: String = "poi",
+    val level: String? = null,
+    val rating: String? = null,
+) {
+    /** 列表里那一行的主标题。POI 有店名，地理编码只有地址。 */
+    val title: String?
+        get() = name?.takeIf { it.isNotBlank() }
+            ?: address?.takeIf { it.isNotBlank() }
+
+    /** 副标题：POI 显示地址，地理编码显示精度等级（「门牌号」/「区县」…）。 */
+    val subtitle: String?
+        get() = when (source) {
+            "poi" -> address?.takeIf { it.isNotBlank() }
+            else -> level?.takeIf { it.isNotBlank() }?.let { "精度：$it" }
+        }
+
+    val scoreLabel: String?
+        get() = rating?.takeIf { it.isNotBlank() && it != "0.00" && it.toDoubleOrNull() != 0.0 }
+            ?.let { "★ $it" }
+
+    val isUsable: Boolean
+        get() = latitude != null && longitude != null
+
+    /**
+     * 跳过去之后该用哪一级缩放。
+     *
+     * 高德的 level 从细到粗是：门牌号 > 兴趣点 > 村庄/乡镇 > 区县 > 城市 > 省。
+     * 粗的级别硬拉到 17 会看到一片没有名字的地块，所以得跟着 level 走。
+     * 判断顺序要紧：先挑最细的，逐级往下退。
+     */
+    val zoomFor: Float
+        get() {
+            if (source == "poi") return 16f
+            val lv = level ?: return 16f
+            return when {
+                lv.contains("门牌") -> 17f
+                lv.contains("兴趣点") -> 17f
+                lv.contains("村庄") || lv.contains("乡镇") -> 15f
+                lv.contains("区") || lv.contains("县") -> 13f
+                lv.contains("市") || lv.contains("省") -> 10f
+                else -> 15f
+            }
+        }
+}
+
+/** [GeoLocation.source] 的集合：能区分「只搜到店」「只搜到地址」「两路都命中」。 */
+data class GeoLookupResponse(
+    val configured: Boolean = true,
+    val items: List<GeoLocation> = emptyList(),
+    val usedSources: String? = null,
+    val message: String? = null,
+)
+
 data class LinkResponse(
     val id: Long,
     val url: String,

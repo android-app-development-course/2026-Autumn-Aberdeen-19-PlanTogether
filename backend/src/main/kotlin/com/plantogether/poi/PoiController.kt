@@ -35,4 +35,18 @@ class PoiController(private val amapPoiService: AmapPoiService) {
         @RequestParam(required = false) lng: Double?,
         @RequestParam(required = false, defaultValue = "200") radius: Int,
     ): ReverseGeocodeResult = amapPoiService.reverseGeocode(lat, lng, radius)
+
+    /**
+     * 地名 → 坐标。地图选点顶部那个搜索框用它：输「佛山祖庙」直接跳过去，
+     * 不用在地图上拖半天。
+     *
+     * 内部同时打 POI 搜索和正向地理编码再合并 —— 前者擅长「有名的地方」，
+     * 后者擅长「北山街32号」这种纯地址，单一数据源都会漏。
+     */
+    @GetMapping("/lookup")
+    fun lookup(
+        @RequestParam q: String,
+        @RequestParam(required = false) city: String?,
+        @RequestParam(required = false, defaultValue = "8") limit: Int,
+    ): GeoLookupResponse = amapPoiService.lookupSpot(q, city, limit)
 }

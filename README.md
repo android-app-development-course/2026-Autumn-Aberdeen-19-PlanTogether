@@ -16,7 +16,7 @@ D:\PlanTogether\
 ├── docs\
 │   └── Change_Log.md                   ← 迭代记录（每次改了什么）
 ├── scripts\
-│   ├── api-smoke.ps1          ← 后端接口冒烟测试（103 项断言）
+│   ├── api-smoke.ps1          ← 后端接口冒烟测试（113 项断言）
 │   ├── seed-demo.ps1          ← 生成一份可用的演示数据
 │   └── package-for-team.ps1   ← 打包成「源码 zip + APK」发给组员
 ├── dist\                      ← 打包产物（源码 zip / APK），不参与开发
@@ -133,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File scripts\seed-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
 ```
 
-覆盖注册、邀请码加入、角色权限、协作编辑、评论、投票改票、定案、清单、动态、导出、级联删除、变更计数、乐观锁冲突、成员主动退出、错误提示是否说人话、高德 POI 代理与评分快照、地图链接自动生成、健康检查高德开关、逆地理编码，共 103 项断言。
+覆盖注册、邀请码加入、角色权限、协作编辑、评论、投票改票、定案、清单、动态、导出、级联删除、变更计数、乐观锁冲突、成员主动退出、错误提示是否说人话、高德 POI 代理与评分快照、地图链接自动生成、健康检查高德开关、逆地理编码、正向地理编码，共 113 项断言。
 
 ## 三、技术栈
 
@@ -322,6 +322,25 @@ Key 申请：https://lbs.amap.com/api/webservice/create-project-and-key （选�
   把视野内的瓦片画到 `Canvas` 上，`detectDragGestures` 改中心点；停手 700ms 后
   调 `/api/poi/regeo` 把坐标翻成「📍 广东省广州市南沙区横沥镇」显示在下面。
 
+### 正向地理编码：输地名直接跳过去（第十四轮）
+
+选点弹窗顶部有个搜索框，输「佛山祖庙」「北山街32号」就跳过去，不用在图上拖半天。
+
+为什么要两路合并，单靠任何一路都不行：
+
+| 输入 | 只用 POI | 只用地理编码 | 合并后 |
+| --- | --- | --- | --- |
+| `北山街32号` | 返回「钱江餐厅」「坚匏别墅」（地址恰好是这栋楼的店） | 精确到门牌 `120.148970,30.259449` | 门牌排第一，店在后面 |
+| `西湖断桥` | 「断桥残雪」评分 4.9，坐标准 | 「西湖**区**」级别，偏 2 公里 | POI 结果 |
+| `佛山祖庙` | 「祖庙」4.8 | 「禅城区祖庙」村庄级 | POI 在前，geo 补一条 |
+
+规则：`level` 含「门」或「兴趣点」的 geo 排最前 → POI 结果 → 粗糙 geo 只在 300 米内
+没被覆盖时补一条。搜英文（`KFC`、`Starbucks`）跳过字符重合度筛，直接信高德的排序，
+否则「星巴克(岭南天地璟廷店)」会被当成不相关丢掉。
+
+搜索会带上行程的目的地做 `city` 限定；行程没写目的地时，用地图当前视野反查到的城市兜底。
+不带城市的话搜 `KFC` 会跳到北京的店。
+
 两个交互取舍：
 
 - **准星钉在屏幕正中、地图跟手拖**，而不是「点一下地图、图钉飞过去」—— 手指不会挡住目标位置，
@@ -418,6 +437,10 @@ GET    /api/poi/search?q=西湖&city=杭州&limit=10
             rating, avgCost, tag, openTimeToday, tel, businessArea }], message? }
 
 GET    /api/poi/regeo?lat=23.0276&lng=113.121
+GET    /api/poi/lookup?q=佛山祖庙&city=佛山
+       → { configured, usedSources: "poi"|"geo"|"poi+geo", items: [
+             { name, address, latitude, longitude, source, level?, rating? } ] }
+       纯地址靠地理编码、店铺靠 POI，两路合并去重后按精度排序
        → { configured, address, province, city, district, township, street,
             businessArea, message? }
        坐标缺失或越界时不报错，返回 { configured: true, message: "坐标不合法" }

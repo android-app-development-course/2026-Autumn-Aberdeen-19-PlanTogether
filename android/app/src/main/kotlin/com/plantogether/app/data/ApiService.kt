@@ -126,6 +126,19 @@ interface ApiService {
         @Query("lng") longitude: Double?,
     ): ReverseGeocodeResult
 
+    /**
+     * 地名 → 坐标，给地图选点顶部搜索框用。
+     *
+     * 后端会同时问 POI 和正向地理编码再合并，所以一次调用就能同时覆盖
+     * 「西湖断桥」（景点，带评分）和「北山街32号」（纯地址，门牌级）两种输入。
+     */
+    @GET("api/poi/lookup")
+    suspend fun lookupSpot(
+        @Query("q") keyword: String,
+        @Query("city") city: String? = null,
+        @Query("limit") limit: Int = 8,
+    ): GeoLookupResponse
+
     // ---- 链接 ----
 
     @GET("api/trips/{tripId}/links")

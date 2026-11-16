@@ -33,6 +33,8 @@ class AmapPoiService(
     @Value("\${app.amap.endpoint:https://restapi.amap.com/v5/place/text}") private val endpoint: String,
     // 逆地理编码走另一套 v3 接口，单独一个开关，方便联调时只指向其中一个假服务
     @Value("\${app.amap.regeo-endpoint:https://restapi.amap.com/v3/geocode/regeo}") private val regeoEndpoint: String,
+    // 正向地理编码（地址 → 坐标），用于「输入地名直接跳过去」
+    @Value("\${app.amap.geo-endpoint:https://restapi.amap.com/v3/geocode/geo}") private val geoEndpoint: String,
     private val objectMapper: ObjectMapper,
 ) {
 
@@ -126,12 +128,7 @@ class AmapPoiService(
             val infoCode = root.path("infocode").asText()
             val info = root.path("info").asText()
             log.warn("高德返回失败: status={}, infocode={}, info={}", status, infoCode, info)
-            // Key 无效/过期/超额，都不该把原始英文抛给用户
-            val message = when (infoCode) {
-                "10001", "10002", "10003", "10004" -> "服务端的高德 Key 无效或已过期"
-                "10020", "10021", "10029" -> "高德地图今日配额已用完"
-                else -> "地图服务返回异常，请稍后再试"
-            }
+            val message = explainInfoCode(infoCode)
             return PoiSearchResponse(configured = true, items = emptyList(), message = message)
         }
 
@@ -253,11 +250,7 @@ class AmapPoiService(
             val infoCode = root.path("infocode").asText()
             val info = root.path("info").asText()
             log.warn("高德逆地理编码返回失败: infocode={}, info={}", infoCode, info)
-            val message = when (infoCode) {
-                "10001", "10002", "10003", "10004" -> "服务端的高德 Key 无效或已过期"
-                "10020", "10021", "10029" -> "高德地图今日配额已用完"
-                else -> "地图服务返回异常，请稍后再试"
-            }
+            val message = explainInfoCode(infoCode)
             return ReverseGeocodeResult(
                 address = null, province = null, city = null, district = null,
                 township = null, street = null, businessArea = null,
@@ -288,6 +281,268 @@ class AmapPoiService(
             businessArea = businessArea,
             configured = true,
         )
+    }
+
+    // ---------------- 跳转搜索（POI + 正向地理编码，两路合并） ----------------
+
+    private data class LookupCacheEntry(val at: Long, val value: GeoLookupResponse)
+
+    private val lookupCache = ConcurrentHashMap<String, LookupCacheEntry>()
+
+    /**
+     * 「搜个地方，让我跳过去」。同时打 POI 搜索和正向地理编码，把两边结果合起来。
+     *
+     * 为什么不只用 POI：POI 搜不动纯地址。「北山街32号」在 POI 里会被拆成关键词，
+     * 返回那附近的餐厅；而地理编码能直接给出门牌坐标。
+     *
+     * 为什么不只用地理编码：「西湖断桥」在地理编码里只到「区县」级，偏两公里；
+     * POI 却能精确到景点本身，还带 4.9 的评分。
+     *
+     * 所以两路都要，然后按距离去重：和某条 POI 结果相距不到 300 米的 geo 结果丢掉
+     * （那基本是同一个地方的两种描述）。
+     */
+    fun lookupSpot(keyword: String, city: String?, limit: Int = 8): GeoLookupResponse {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) {
+            return GeoLookupResponse(configured = configured, items = emptyList(), message = "请输入地名或地址")
+        }
+        if (!configured) {
+            return GeoLookupResponse(
+                configured = false,
+                items = emptyList(),
+                message = "服务端还没配置高德 Key，暂时搜不了",
+            )
+        }
+
+        val safeLimit = limit.coerceIn(1, 15)
+        val cacheKey = "lookup|${city.orEmpty()}|$trimmed|$safeLimit"
+        lookupCache[cacheKey]?.let { entry ->
+            if (System.currentTimeMillis() - entry.at < CACHE_TTL_MS) return entry.value
+            lookupCache.remove(cacheKey)
+        }
+
+        // 高德是模糊匹配：搜「不存在的地方xyz」会返回一串「不存驿站」。
+        // 那不算「找到了」，得先按字符重合度筛一道，否则用户输错一个字
+        // 也会看到一堆陌生地名（还找不到哪个是自己要的）。
+        val poiResponse = runCatching { search(trimmed, city, safeLimit) }.getOrNull()
+        // POI 报错（Key 失效 / 配额 / 限流）时记下来，两路都空的时候要原样告诉用户，
+        // 不然「配额用完了」会显示成「没找到这个地方」—— 用户会以为是自己搜错了
+        val poiIssue = poiResponse?.message
+        val poiItems = poiResponse
+            ?.takeIf { it.configured }
+            ?.items
+            .orEmpty()
+            .filter { !needsRelevanceCheck(trimmed) || sharesEnough(trimmed, it.name) || sharesEnough(trimmed, it.address) }
+            .map { it.toGeoLocation() }
+
+        val geoItems = runCatching { callGeo(trimmed, city, safeLimit) }
+            .getOrElse { ex ->
+                log.warn("高德地理编码失败: keyword={}, city={}", trimmed, city, ex)
+                emptyList()
+            }
+            .filter { !needsRelevanceCheck(trimmed) || sharesEnough(trimmed, it.address) }
+
+        // 合并的排序和去重要讲究，否则「北山街32号」会翻车：
+        // 地理编码给出的是精确门牌（120.148970,30.259449），
+        // 而 POI 那边会把「北山街32号」当成关键词，返回地址恰好是这栋楼的
+        // 「钱江餐厅」「坚匏别墅」。两者相距不到 100 米 —— 如果简单地
+        // 「geo 挨着 poi 就丢掉」，被丢的恰恰是用户真正要的那个门牌。
+        //
+        // 所以分三层：
+        //   1. 精确的 geo（门牌号 / 兴趣点）排最前 —— 这是「你要的那个地址」本身
+        //   2. POI 结果 —— 有店名、有评分，用来挑「去哪家」
+        //   3. 粗糙的 geo（村庄/区县/城市）—— 只在没被前两层覆盖时补一条
+        val preciseGeo = geoItems.filter { it.isPrecise() }
+        val coarseGeo = geoItems.filterNot { it.isPrecise() }
+
+        val merged = buildList {
+            addAll(preciseGeo)
+            addAll(poiItems)
+            coarseGeo.forEach { candidate ->
+                val tooClose = any { existing ->
+                    distanceMeters(existing.latitude, existing.longitude, candidate.latitude, candidate.longitude) < 300.0
+                }
+                if (!tooClose) add(candidate)
+            }
+        }
+            // 同一个名字 + 几乎同一个坐标只留一条（POI 有时会重复返回）
+            .distinctBy { "${it.name.orEmpty()}|${"%.3f".format(Locale.US, it.latitude ?: 0.0)},${"%.3f".format(Locale.US, it.longitude ?: 0.0)}" }
+            .take(safeLimit)
+
+        val usedSources = when {
+            poiItems.isNotEmpty() && geoItems.isNotEmpty() -> "poi+geo"
+            poiItems.isNotEmpty() -> "poi"
+            geoItems.isNotEmpty() -> "geo"
+            else -> null
+        }
+
+        val response = if (merged.isEmpty()) {
+            GeoLookupResponse(
+                configured = true,
+                items = emptyList(),
+                usedSources = usedSources,
+                message = poiIssue ?: "没找到「$trimmed」，换个说法试试（加个城市名通常更准）",
+            )
+        } else {
+            GeoLookupResponse(configured = true, items = merged, usedSources = usedSources)
+        }
+
+        // 只缓存「真的搜到了」或「确实是空」的结果。
+        // 高德报错（限流/配额/Key 失效）不缓存 —— 否则用户碰上一次限流，
+        // 接下来 5 分钟搜什么都只会看到同一条错误。
+        if (poiIssue == null) {
+            if (lookupCache.size > MAX_CACHE_SIZE) lookupCache.clear()
+            lookupCache[cacheKey] = LookupCacheEntry(System.currentTimeMillis(), response)
+        }
+        return response
+    }
+
+    /**
+     * 把高德的 infocode 翻成人话。
+     *
+     * 10020 和 10021 常被混成一回事，其实是两种完全不同的处境：
+     * - 10020 DAILY_QUERY_OVER_LIMIT：今天的免费额度用完了，等明天
+     * - 10021 CUQPS_HAS_EXCEEDED_THE_LIMIT：每秒请求数超了，等两三秒就行
+     * 把 10021 也说成「今日配额用完」会让用户以为一整天都不能用了。
+     */
+    private fun explainInfoCode(infoCode: String): String = when (infoCode) {
+        "10001", "10002", "10003", "10004" -> "服务端的高德 Key 无效或已过期"
+        "10020", "10029" -> "高德地图今日配额已用完，明天再试"
+        "10021" -> "请求太频繁了，等几秒再试"
+        else -> "地图服务返回异常，请稍后再试"
+    }
+
+    /**
+     * 关键词和候选文本有没有足够重合？
+     *
+     * 高德是模糊匹配：搜「不存在的地方xyz」会返回一串叫「不存驿站」的店，
+     * 搜错一个字也会出来一堆陌生地名。得筛一道，但不能筛太狠 ——
+     * 「西湖断桥」和「杭州西湖风景名胜区-断桥残雪」之间**没有**连续三字相合
+     * （只有「西湖」和「断桥」各自两字），按连续子串判会把这个正确答案筛掉。
+     *
+     * 所以用「最长公共子序列占关键词的比例」：
+     * - 「西湖断桥」vs「杭州西湖风景名胜区-断桥残雪」→ 4/4 = 1.0，留下
+     * - 「不存在的地方xyz」vs「不存驿站」→ 2/8 = 0.25，丢掉
+     *
+     * 阈值 0.6，至少两个字符 —— 太短的词（「寺」「湖」）靠别的规则兜。
+     */
+    /**
+     * 要不要做「关键词重合度」这道筛。
+     *
+     * 这道筛是为中文准备的：高德对中文是模糊匹配，搜「不存在的地方xyz」会返回
+     * 一串「不存驿站」，不筛的话用户看到的全是陌生地名。
+     *
+     * 但英文/数字关键词不能筛 —— 高德会把 Starbucks 正确匹配成「星巴克(岭南
+     * 天地璟廷店)」，两者一个汉字都不重合，筛完就成了「没找到」。这种词干脆
+     * 信高德自己的排序。
+     */
+    private fun needsRelevanceCheck(keyword: String): Boolean =
+        keyword.any { it.code in 0x4E00..0x9FFF || it.code in 0x3400..0x4DBF }
+
+    private fun sharesEnough(keyword: String, candidate: String?): Boolean {
+        if (candidate.isNullOrBlank()) return false
+        if (keyword.length <= 2) return candidate.contains(keyword)
+        var best = 0
+        val prev = IntArray(candidate.length + 1)
+        val curr = IntArray(candidate.length + 1)
+        for (i in 1..keyword.length) {
+            for (j in 1..candidate.length) {
+                curr[j] = if (keyword[i - 1] == candidate[j - 1]) {
+                    prev[j - 1] + 1
+                } else {
+                    maxOf(prev[j], curr[j - 1])
+                }
+            }
+            System.arraycopy(curr, 0, prev, 0, curr.size)
+        }
+        best = prev[candidate.length]
+        if (best < 2) return false
+        // 两边比例取大的那个。为什么不能只看「占关键词多少」：
+        // 用户搜「佛山祖庙」，POI 返回的名字就叫「祖庙」——
+        // 按关键词长度算是 2/4 = 0.5，会被当成不相关筛掉，
+        // 可它明明是「关键词里包含了这个店的全名」。
+        val byKeyword = best.toDouble() / keyword.length
+        val byCandidate = best.toDouble() / candidate.length
+        return maxOf(byKeyword, byCandidate) >= 0.6
+    }
+
+    /**
+     * 这条地理编码结果够不够精确？「就是这儿」才算。
+     *
+     * 高德的 level 实测值：门址 / 门牌号 / 兴趣点 / 村庄 / 乡镇 / 区县 / 城市 / 省。
+     * 注意「门址」和「门牌号」是两个不同的值，都得算精确 ——
+     * 「北山街32号」返回的正是「门址」，只认「门牌」会把它漏掉。
+     */
+    private fun GeoLocation.isPrecise(): Boolean {
+        val lv = level ?: return false
+        return lv.contains("门") || lv.contains("兴趣点")
+    }
+
+    private fun PoiSuggestion.toGeoLocation() = GeoLocation(
+        name = name,
+        address = address,
+        latitude = latitude,
+        longitude = longitude,
+        source = "poi",
+        level = null,
+        rating = rating,
+    )
+
+    private fun callGeo(keyword: String, city: String?, limit: Int): List<GeoLocation> {
+        val query = buildString {
+            append("key=").append(enc(apiKey))
+            append("&address=").append(enc(keyword))
+            city?.takeIf { it.isNotBlank() }?.let { append("&city=").append(enc(it)) }
+            append("&batch=false")
+        }
+
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create("$geoEndpoint?$query"))
+            .timeout(Duration.ofSeconds(6))
+            .header("Accept", "application/json")
+            .GET()
+            .build()
+
+        val body = httpClient.send(request, HttpResponse.BodyHandlers.ofString()).body()
+        val root = objectMapper.readTree(body)
+
+        if (root.path("status").asText() != "1") {
+            val infoCode = root.path("infocode").asText()
+            val info = root.path("info").asText()
+            log.warn("高德地理编码返回失败: infocode={}, info={}", infoCode, info)
+            return emptyList()
+        }
+
+        val geocodes = root.path("geocodes")
+        if (!geocodes.isArray) return emptyList()
+
+        return geocodes.take(limit).mapNotNull { node ->
+            val location = node.path("location").asText()
+            val (lng, lat) = parseLocation(location)
+            if (lat == null || lng == null) return@mapNotNull null
+            val formatted = node.path("formatted_address").asText()
+            GeoLocation(
+                name = null,
+                address = formatted.takeIf { it.isNotBlank() && it != "[]" },
+                latitude = lat,
+                longitude = lng,
+                source = "geo",
+                level = node.path("level").asText().takeIf { it.isNotBlank() && it != "[]" },
+                rating = null,
+            )
+        }
+    }
+
+    /** 两点间距离（米），用 haversine。只用来判「是不是同一个地方」，精度够。 */
+    private fun distanceMeters(lat1: Double?, lng1: Double?, lat2: Double?, lng2: Double?): Double {
+        if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return Double.MAX_VALUE
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = kotlin.math.sin(dLat / 2).let { it * it } +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLng / 2).let { it * it }
+        return 2 * r * kotlin.math.asin(kotlin.math.sqrt(a))
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)

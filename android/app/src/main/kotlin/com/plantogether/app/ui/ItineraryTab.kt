@@ -637,6 +637,7 @@ private fun PlaceEditorDialog(
             initialLat = latitudeResult.orNull(),
             initialLng = longitudeResult.orNull(),
             title = "选择「${name.ifBlank { "这个地点" }}」的位置",
+            city = city,
             onDismiss = { mapPickerOpen = false },
             onPick = { lat, lng, pickedAddress ->
                 latitude = lat.toString()

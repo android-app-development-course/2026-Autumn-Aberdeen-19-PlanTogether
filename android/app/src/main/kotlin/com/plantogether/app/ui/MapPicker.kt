@@ -2,7 +2,13 @@ package com.plantogether.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +48,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.plantogether.app.data.ApiClient
+import com.plantogether.app.data.GeoLocation
 import com.plantogether.app.data.MapTiles
 import com.plantogether.app.data.ReverseGeocodeResult
 import kotlinx.coroutines.delay
@@ -72,6 +84,9 @@ fun MapPickerDialog(
     initialLat: Double?,
     initialLng: Double?,
     title: String,
+    // 行程目的地。搜地名时带上它，否则「KFC」会跳到北京的店——
+    // 高德的全库排序跟这趟行程没关系，用户要的是附近那家。
+    city: String? = null,
     onDismiss: () -> Unit,
     // 第三个参数是刚查出来的地址，让调用方可以顺手把「地址」栏填上；
     // 没查到（没配 Key / 海面 / 报错）时是 null，调用方保持原样。
@@ -93,6 +108,35 @@ fun MapPickerDialog(
     // 逆地理编码：拖停之后才查，拖的过程中一直查会白白烧配额
     var address by remember { mutableStateOf<ReverseGeocodeResult?>(null) }
     var addressLoading by remember { mutableStateOf(false) }
+
+    // 顶部搜索框：输「佛山祖庙」直接跳过去，不用在地图上拖半天
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<GeoLocation>>(emptyList()) }
+    var searchMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun runSearch() {
+        val keyword = query.trim()
+        if (keyword.isEmpty() || searching) return
+        searching = true
+        searchMessage = null
+        scope.launch {
+            // 行程没写目的地时（「还没定去哪」），退一步用地图当前视野所在的城市：
+            // 用户此刻看着哪儿，多半就在那儿找店。
+            val scopeCity = city?.takeIf { it.isNotBlank() } ?: address?.city?.takeIf { it.isNotBlank() }
+            val response = runCatching {
+                ApiClient.api.lookupSpot(keyword, city = scopeCity)
+            }.getOrNull()
+            results = response?.items.orEmpty()
+            searchMessage = when {
+                response == null -> "搜不了，检查一下网络或服务器"
+                !response.configured -> "这台服务器还没配高德 Key，先手动拖吧"
+                else -> response.message
+            }
+            searching = false
+        }
+    }
 
     val worldSize = MapTiles.TILE_SIZE.toDouble() * 2.0.pow(zoom)
 
@@ -175,11 +219,57 @@ fun MapPickerDialog(
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(title, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "拖动地图，把红色准星对准地点，然后点「用这个位置」。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text("输个地名搜过去，比如「佛山祖庙」", style = MaterialTheme.typography.bodyMedium) },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.medium,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Search,
+                            ),
+                            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { runSearch() },
+                            enabled = query.isNotBlank() && !searching,
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            if (searching) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            } else {
+                                Text("搜")
+                            }
+                        }
+                    }
+                    val hint = searchMessage
+                    if (hint != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "或者拖动地图，把红色准星对准地点，再点「用这个位置」。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 Box(
@@ -250,6 +340,54 @@ fun MapPickerDialog(
                                 .size(18.dp),
                             strokeWidth = 2.dp,
                         )
+                    }
+
+                    if (results.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(8.dp)
+                                .fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            tonalElevation = 6.dp,
+                            color = MaterialTheme.colorScheme.surface,
+                        ) {
+                            Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "${results.size} 个结果，点一条跳过去",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = { results = emptyList() },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                                    ) { Text("收起", style = MaterialTheme.typography.labelMedium) }
+                                }
+                                results.forEachIndexed { index, item ->
+                                    if (index > 0) {
+                                        HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                    }
+                                    SearchResultRow(item) {
+                                        item.latitude?.let { lat ->
+                                            item.longitude?.let { lng ->
+                                                centerLat = lat
+                                                centerLng = lng
+                                                zoom = item.zoomFor.toInt().coerceIn(3, 18)
+                                                failedTiles = 0
+                                                tileVersion = 0
+                                                results = emptyList()
+                                                searchMessage = null
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Column(
@@ -331,6 +469,63 @@ fun MapPickerDialog(
                         ) { Text("用这个位置") }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** 搜索结果的每一行：左标题右评分，第二行是地址或精度。 */
+@Composable
+private fun SearchResultRow(item: GeoLocation, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = item.isUsable, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.title ?: "（没有名字）",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (item.isUsable) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                val score = item.scoreLabel
+                if (score != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        score,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+            }
+            val sub = item.subtitle
+            if (sub != null) {
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (item.source == "geo") {
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = MaterialTheme.shapes.extraSmall,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Text(
+                    "地址",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
         }
     }

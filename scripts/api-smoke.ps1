@@ -406,6 +406,38 @@ Check "没给坐标不报 500" ($noParam.Status -eq 200 -and -not [string]::IsNu
 $badParam = Invoke-Api GET "/api/poi/regeo?lat=999&lng=0" $null $tokenA
 Check "坐标越界不报 500" ($badParam.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace($badParam.Json.message)) "status=$($badParam.Status) body=$($badParam.Text)"
 
+Write-Host "`n== 正向地理编码（输地名 -> 坐标） ==" -ForegroundColor Cyan
+$anonLookup = Invoke-Api GET "/api/poi/lookup?q=%E8%A5%BF%E6%B9%96" $null $null
+Check "未登录不能搜地名(401)" ($anonLookup.Status -eq 401) "status=$($anonLookup.Status)"
+
+# 门牌号：地理编码比 POI 准，精确门牌必须排最前
+$lookupAddr = Invoke-Api GET "/api/poi/lookup?q=%E5%8C%97%E5%B1%B1%E8%A1%9732%E5%8F%B7&city=%E6%9D%AD%E5%B7%9E" $null $tokenA
+Check "地名搜索返回 200" ($lookupAddr.Status -eq 200) "status=$($lookupAddr.Status) body=$($lookupAddr.Text)"
+Check "地名搜索带 configured 标志" ($null -ne $lookupAddr.Json.configured) "body=$($lookupAddr.Text)"
+if ($lookupAddr.Json.configured -eq $true -and @($lookupAddr.Json.items).Count -gt 0) {
+    $firstAddr = @($lookupAddr.Json.items)[0]
+    Check "纯地址靠地理编码命中" ($firstAddr.source -eq "geo") "source=$($firstAddr.source) name=$($firstAddr.name)"
+    Check "纯地址带经纬度" ($null -ne $firstAddr.latitude -and $null -ne $firstAddr.longitude) "lat=$($firstAddr.latitude) lng=$($firstAddr.longitude)"
+}
+
+# 景点名：POI 带评分，应当能搜到
+$lookupSpot = Invoke-Api GET "/api/poi/lookup?q=%E7%81%B5%E9%9A%90%E5%AF%BA&city=%E6%9D%AD%E5%B7%9E" $null $tokenA
+Check "景点名搜索返回 200" ($lookupSpot.Status -eq 200) "status=$($lookupSpot.Status)"
+if ($lookupSpot.Json.configured -eq $true) {
+    Check "景点名能搜到东西" (@($lookupSpot.Json.items).Count -gt 0) "count=$(@($lookupSpot.Json.items).Count)"
+}
+
+# 乱输要给出「没找到」的软提示，不能 500
+$lookupNone = Invoke-Api GET "/api/poi/lookup?q=zzzznotaplace" $null $tokenA
+Check "搜不到不报 500" ($lookupNone.Status -eq 200) "status=$($lookupNone.Status)"
+if ($lookupNone.Json.configured -eq $true) {
+    Check "搜不到给出中文说明" (-not [string]::IsNullOrWhiteSpace($lookupNone.Json.message)) "message=$($lookupNone.Json.message)"
+}
+
+# 空关键词
+$lookupEmpty = Invoke-Api GET "/api/poi/lookup?q=" $null $tokenA
+Check "空关键词不报 500" ($lookupEmpty.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace($lookupEmpty.Json.message)) "status=$($lookupEmpty.Status) body=$($lookupEmpty.Text)"
+
 Write-Host "`n== 删除行程级联清理 ==" -ForegroundColor Cyan
 $trip2 = Invoke-Api POST "/api/trips" @{ title = "待删除的行程" } $tokenA
 $t2 = $trip2.Json.id
