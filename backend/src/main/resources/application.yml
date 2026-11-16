@@ -32,3 +32,6 @@ app:
     # 一般不用改。留这个开关是为了本地联调：把这个地址指到自己的假响应服务，
     # 就能在不消耗高德配额的前提下验证解析和 UI。
     endpoint: ${PLANTOGETHER_AMAP_ENDPOINT:https://restapi.amap.com/v5/place/text}
+    # 逆地理编码（经纬度 → 地址）走 v3 接口，和上面的搜索不是同一套。
+    # 同样可以指向假服务做联调。
+    regeo-endpoint: ${PLANTOGETHER_AMAP_REGEO_ENDPOINT:https://restapi.amap.com/v3/geocode/regeo}

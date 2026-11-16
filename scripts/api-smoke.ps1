@@ -383,6 +383,29 @@ $health = Invoke-Api GET "/api/health" $null $null
 Check "健康检查免登录可用" ($health.Status -eq 200) "status=$($health.Status)"
 Check "健康检查带 amap 开关" ($health.Json.amap -eq "on" -or $health.Json.amap -eq "off") "amap=$($health.Json.amap)"
 
+Write-Host "`n== 逆地理编码（经纬度 -> 地址） ==" -ForegroundColor Cyan
+$anonRegeo = Invoke-Api GET "/api/poi/regeo?lat=23.0276&lng=113.121" $null $null
+Check "未登录不能查逆地理编码(401)" ($anonRegeo.Status -eq 401) "status=$($anonRegeo.Status)"
+
+# 佛山祖庙：真实坐标，配了 Key 就该认出「广东省 / 佛山市 / 禅城区」
+$regeo = Invoke-Api GET "/api/poi/regeo?lat=23.0276&lng=113.121" $null $tokenA
+Check "逆地理编码返回 200" ($regeo.Status -eq 200) "status=$($regeo.Status) body=$($regeo.Text)"
+Check "逆地理编码带 configured 标志" ($null -ne $regeo.Json.configured) "body=$($regeo.Text)"
+if ($regeo.Json.configured -eq $true) {
+    Check "识别出省份" ($regeo.Json.province -eq "广东省") "province=$($regeo.Json.province)"
+    Check "识别出城市" ($regeo.Json.city -eq "佛山市") "city=$($regeo.Json.city)"
+    Check "识别出区县" ($regeo.Json.district -eq "禅城区") "district=$($regeo.Json.district)"
+    Check "带整句地址" (-not [string]::IsNullOrWhiteSpace($regeo.Json.address)) "address=$($regeo.Json.address)"
+} else {
+    Check "未配 Key 时给出中文说明" (-not [string]::IsNullOrWhiteSpace($regeo.Json.message)) "message=$($regeo.Json.message)"
+}
+
+# 缺参数 / 越界都该是软提示，不能 500
+$noParam = Invoke-Api GET "/api/poi/regeo" $null $tokenA
+Check "没给坐标不报 500" ($noParam.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace($noParam.Json.message)) "status=$($noParam.Status) body=$($noParam.Text)"
+$badParam = Invoke-Api GET "/api/poi/regeo?lat=999&lng=0" $null $tokenA
+Check "坐标越界不报 500" ($badParam.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace($badParam.Json.message)) "status=$($badParam.Status) body=$($badParam.Text)"
+
 Write-Host "`n== 删除行程级联清理 ==" -ForegroundColor Cyan
 $trip2 = Invoke-Api POST "/api/trips" @{ title = "待删除的行程" } $tokenA
 $t2 = $trip2.Json.id

@@ -16,7 +16,7 @@ D:\PlanTogether\
 ├── docs\
 │   └── Change_Log.md                   ← 迭代记录（每次改了什么）
 ├── scripts\
-│   ├── api-smoke.ps1          ← 后端接口冒烟测试（93 项断言）
+│   ├── api-smoke.ps1          ← 后端接口冒烟测试（103 项断言）
 │   ├── seed-demo.ps1          ← 生成一份可用的演示数据
 │   └── package-for-team.ps1   ← 打包成「源码 zip + APK」发给组员
 ├── dist\                      ← 打包产物（源码 zip / APK），不参与开发
@@ -133,7 +133,7 @@ powershell -ExecutionPolicy Bypass -File scripts\seed-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
 ```
 
-覆盖注册、邀请码加入、角色权限、协作编辑、评论、投票改票、定案、清单、动态、导出、级联删除、变更计数、乐观锁冲突、成员主动退出、错误提示是否说人话、高德 POI 代理与评分快照、地图链接自动生成、健康检查高德开关，共 93 项断言。
+覆盖注册、邀请码加入、角色权限、协作编辑、评论、投票改票、定案、清单、动态、导出、级联删除、变更计数、乐观锁冲突、成员主动退出、错误提示是否说人话、高德 POI 代理与评分快照、地图链接自动生成、健康检查高德开关、逆地理编码，共 103 项断言。
 
 ## 三、技术栈
 
@@ -291,6 +291,16 @@ Key 申请：https://lbs.amap.com/api/webservice/create-project-and-key （选�
 为什么不在 App 里直接调高德：APK 是可以被 unzip 的，Key 打进去等于送人；放后端还能统一做缓存
 （同一个城市 + 关键词 5 分钟内复用，省配额）。
 
+同一把 Key 还接了**逆地理编码**（v3 `geocode/regeo`），用在地图选点里：
+
+- 拖动准星时**不发请求**，停手 700ms 之后才查一次 —— 拖的过程中一直查会把配额烧光
+- 查到的地址显示在经纬度下面一行（`📍 广东省广州市南沙区横沥镇`）
+- 点「用这个位置」时，如果「地址」栏还空着，就顺手把它填上；**你写过的地址不会被覆盖**
+- 缓存按小数点后 4 位（约 11 米）合并，同一个点来回拖不会重复消耗
+- 没配 Key 时这一行整块不显示，不占地方也不报错
+
+配额上这是一笔额外开销：每次选点停手算一次调用。日常使用一天几十次完全在免费额度内。
+
 ## 四之三、地图选点是怎么做的（没有地图 SDK）
 
 地点编辑器里「纬度 / 经度」下面有一行 **「在地图上选点 ›」**，点开就是一张能拖能缩的真地图，
@@ -309,7 +319,8 @@ Key 申请：https://lbs.amap.com/api/webservice/create-project-and-key （选�
 - `data/MapTiles.kt`：按 `z/x/y` 去高德瓦片服务取 256×256 的 PNG，**内存 → 磁盘 → 网络**三级取，
   内存里最多留 96 张（RGB_565，约 12MB），磁盘缓存在 `cacheDir/map_tiles/`。4 个镜像域名轮着用。
 - `ui/MapPicker.kt`：Web Mercator 投影自己算（`worldX/worldY/lngOf/latOf`），
-  把视野内的瓦片画到 `Canvas` 上，`detectDragGestures` 改中心点。
+  把视野内的瓦片画到 `Canvas` 上，`detectDragGestures` 改中心点；停手 700ms 后
+  调 `/api/poi/regeo` 把坐标翻成「📍 广东省广州市南沙区横沥镇」显示在下面。
 
 两个交互取舍：
 
@@ -406,8 +417,10 @@ GET    /api/poi/search?q=西湖&city=杭州&limit=10
        → { configured, items: [{ name, address, latitude, longitude, type,
             rating, avgCost, tag, openTimeToday, tel, businessArea }], message? }
 
-# 健康检查（无需登录，用于「服务器设置」试连）
-GET    /api/health                         → { status: "ok", service: "..." }
+GET    /api/poi/regeo?lat=23.0276&lng=113.121
+       → { configured, address, province, city, district, township, street,
+            businessArea, message? }
+       坐标缺失或越界时不报错，返回 { configured: true, message: "坐标不合法" }
 ```
 
 错误约定：`400` 参数/业务校验失败，`401` 未登录或 token 失效，`403` 无权限或不是成员，`404` 资源不存在，`409` 版本冲突（内容已被别人改过），`500` 服务端异常（只返回「服务器出了点问题，请稍后重试」，不暴露堆栈）。响应体统一为 `{"error": "中文提示"}`，App 直接展示。

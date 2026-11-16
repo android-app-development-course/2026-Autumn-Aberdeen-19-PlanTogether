@@ -115,6 +115,17 @@ interface ApiService {
         @Query("limit") limit: Int = 10,
     ): PoiSearchResponse
 
+    /**
+     * 经纬度 → 地址。地图选点里拖动准星之后调这个。
+     *
+     * 参数可空：没填坐标时后端返回一条软提示，不会 400。
+     */
+    @GET("api/poi/regeo")
+    suspend fun reverseGeocode(
+        @Query("lat") latitude: Double?,
+        @Query("lng") longitude: Double?,
+    ): ReverseGeocodeResult
+
     // ---- 链接 ----
 
     @GET("api/trips/{tripId}/links")

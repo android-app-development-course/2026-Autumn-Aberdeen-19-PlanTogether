@@ -12,6 +12,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -30,6 +31,8 @@ class AmapPoiService(
     @Value("\${app.amap.key:}") private val apiKey: String,
     // 允许改成自建/镜像端点：本地联调时可以用假响应把整条链路跑通，不必消耗真实配额
     @Value("\${app.amap.endpoint:https://restapi.amap.com/v5/place/text}") private val endpoint: String,
+    // 逆地理编码走另一套 v3 接口，单独一个开关，方便联调时只指向其中一个假服务
+    @Value("\${app.amap.regeo-endpoint:https://restapi.amap.com/v3/geocode/regeo}") private val regeoEndpoint: String,
     private val objectMapper: ObjectMapper,
 ) {
 
@@ -170,6 +173,121 @@ class AmapPoiService(
         val parts = raw.split(",")
         if (parts.size != 2) return null to null
         return parts[0].trim().toDoubleOrNull() to parts[1].trim().toDoubleOrNull()
+    }
+
+    // ---------------- 逆地理编码（经纬度 → 地址） ----------------
+
+    /** 同样的「城市 + 坐标」5 分钟缓存，降到小数点后 4 位（约 11 米）后才当同一个点。 */
+    private data class RegeoCacheEntry(val at: Long, val value: ReverseGeocodeResult)
+
+    private val regeoCache = ConcurrentHashMap<String, RegeoCacheEntry>()
+
+    /**
+     * 把经纬度翻译成地址。[latitude]/[longitude] 越界或为 null 时直接返回空结果。
+     *
+     * 用 v3 的 `geocode/regeo`：v5 没有逆地理编码。`extensions=base` 只取
+     * addressComponent + formatted_address，够显示街道和商圈，返回体也小
+     * （`all` 会多带一堆道路交叉口和 POI 列表，白花流量）。
+     */
+    fun reverseGeocode(latitude: Double?, longitude: Double?, radius: Int = 200): ReverseGeocodeResult {
+        if (!configured) {
+            return ReverseGeocodeResult(
+                address = null, province = null, city = null, district = null,
+                township = null, street = null, businessArea = null,
+                configured = false, message = "服务端还没配置高德 Key，暂时翻不了地址",
+            )
+        }
+        if (latitude == null || longitude == null ||
+            latitude !in -90.0..90.0 || longitude !in -180.0..180.0
+        ) {
+            return ReverseGeocodeResult(
+                address = null, province = null, city = null, district = null,
+                township = null, street = null, businessArea = null,
+                configured = true, message = "坐标不合法",
+            )
+        }
+
+        // 高德要求「经度,纬度」这个顺序，写反了会落到地球另一头
+        val cacheKey = "%.4f,%.4f".format(Locale.US, longitude, latitude)
+        regeoCache[cacheKey]?.let { entry ->
+            if (System.currentTimeMillis() - entry.at < CACHE_TTL_MS) return entry.value
+            regeoCache.remove(cacheKey)
+        }
+
+        val result = runCatching { callRegeo(latitude, longitude, radius.coerceIn(0, 3000)) }
+            .getOrElse { ex ->
+                log.warn("高德逆地理编码失败: lat={}, lng={}", latitude, longitude, ex)
+                return ReverseGeocodeResult(
+                    address = null, province = null, city = null, district = null,
+                    township = null, street = null, businessArea = null,
+                    configured = true, message = "地图服务暂时连不上，请稍后再试",
+                )
+            }
+
+        if (regeoCache.size > MAX_CACHE_SIZE) regeoCache.clear()
+        regeoCache[cacheKey] = RegeoCacheEntry(System.currentTimeMillis(), result)
+        return result
+    }
+
+    private fun callRegeo(latitude: Double, longitude: Double, radius: Int): ReverseGeocodeResult {
+        val location = "%.6f,%.6f".format(Locale.US, longitude, latitude)
+        val query = buildString {
+            append("key=").append(enc(apiKey))
+            append("&location=").append(enc(location))
+            append("&extensions=base")
+            append("&radius=").append(radius)
+            append("&batch=false")
+        }
+
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create("$regeoEndpoint?$query"))
+            .timeout(Duration.ofSeconds(6))
+            .header("Accept", "application/json")
+            .GET()
+            .build()
+
+        val body = httpClient.send(request, HttpResponse.BodyHandlers.ofString()).body()
+        val root = objectMapper.readTree(body)
+
+        if (root.path("status").asText() != "1") {
+            val infoCode = root.path("infocode").asText()
+            val info = root.path("info").asText()
+            log.warn("高德逆地理编码返回失败: infocode={}, info={}", infoCode, info)
+            val message = when (infoCode) {
+                "10001", "10002", "10003", "10004" -> "服务端的高德 Key 无效或已过期"
+                "10020", "10021", "10029" -> "高德地图今日配额已用完"
+                else -> "地图服务返回异常，请稍后再试"
+            }
+            return ReverseGeocodeResult(
+                address = null, province = null, city = null, district = null,
+                township = null, street = null, businessArea = null,
+                configured = true, message = message,
+            )
+        }
+
+        val regeocode = root.path("regeocode")
+        val component = regeocode.path("addressComponent")
+        // 高德在「没有内容」时会返回空数组 []，不是空字符串，得一起挡掉
+        fun JsonNode.clean(): String? =
+            asText().takeIf { it.isNotBlank() && it != "[]" }
+
+        val businessAreas = component.path("businessAreas")
+        val businessArea = if (businessAreas.isArray && businessAreas.size() > 0) {
+            businessAreas[0].path("name").clean()
+        } else {
+            null
+        }
+
+        return ReverseGeocodeResult(
+            address = regeocode.path("formatted_address").clean()?.takeIf { it.isNotEmpty() },
+            province = component.path("province").clean(),
+            city = component.path("city").clean(),
+            district = component.path("district").clean(),
+            township = component.path("township").clean(),
+            street = component.path("streetNumber").path("street").clean(),
+            businessArea = businessArea,
+            configured = true,
+        )
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)

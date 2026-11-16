@@ -638,9 +638,13 @@ private fun PlaceEditorDialog(
             initialLng = longitudeResult.orNull(),
             title = "选择「${name.ifBlank { "这个地点" }}」的位置",
             onDismiss = { mapPickerOpen = false },
-            onPick = { lat, lng ->
+            onPick = { lat, lng, pickedAddress ->
                 latitude = lat.toString()
                 longitude = lng.toString()
+                // 地址栏还空着就顺手填上，用户已经写过的绝不覆盖
+                if (address.isBlank() && !pickedAddress.isNullOrBlank()) {
+                    address = pickedAddress
+                }
                 // 坐标变了，旧的自动地图链接就过期了（点开还是老位置）。
                 // 机器拼出来的那种（带 position=）直接清掉，交给后端按新坐标重新生成；
                 // 用户手填的其它链接不动。

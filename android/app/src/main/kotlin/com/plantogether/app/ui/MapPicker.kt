@@ -44,7 +44,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.plantogether.app.data.ApiClient
 import com.plantogether.app.data.MapTiles
+import com.plantogether.app.data.ReverseGeocodeResult
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
@@ -70,7 +73,9 @@ fun MapPickerDialog(
     initialLng: Double?,
     title: String,
     onDismiss: () -> Unit,
-    onPick: (latitude: Double, longitude: Double) -> Unit,
+    // 第三个参数是刚查出来的地址，让调用方可以顺手把「地址」栏填上；
+    // 没查到（没配 Key / 海面 / 报错）时是 null，调用方保持原样。
+    onPick: (latitude: Double, longitude: Double, addressLabel: String?) -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -84,6 +89,10 @@ fun MapPickerDialog(
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var tileVersion by remember { mutableIntStateOf(0) }
     var failedTiles by remember { mutableIntStateOf(0) }
+
+    // 逆地理编码：拖停之后才查，拖的过程中一直查会白白烧配额
+    var address by remember { mutableStateOf<ReverseGeocodeResult?>(null) }
+    var addressLoading by remember { mutableStateOf(false) }
 
     val worldSize = MapTiles.TILE_SIZE.toDouble() * 2.0.pow(zoom)
 
@@ -140,6 +149,14 @@ fun MapPickerDialog(
                 if (bmp != null) tileVersion++ else failedTiles++
             }
         }
+    }
+
+    // 停手 700ms 才发请求：拖动时限流，只查最后停下的那一点
+    LaunchedEffect(centerLat, centerLng) {
+        addressLoading = true
+        delay(700)
+        address = runCatching { ApiClient.api.reverseGeocode(centerLat, centerLng) }.getOrNull()
+        addressLoading = false
     }
 
     Dialog(
@@ -272,6 +289,29 @@ fun MapPickerDialog(
                             )
                         }
                     }
+
+                    // 地址行：有地名就显示，正在查就显示「正在认这个位置…」，
+                    // 没配 Key / 查不到就整行不占地方（不显示占位框）
+                    val label = address?.takeIf { it.hasContent }?.shortLabel
+                    when {
+                        label != null -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "📍 $label",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        addressLoading -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "正在认这个位置…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        else -> Unit
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -280,7 +320,13 @@ fun MapPickerDialog(
                         TextButton(onClick = onDismiss) { Text("取消") }
                         Spacer(Modifier.width(8.dp))
                         Button(
-                            onClick = { onPick(round5(centerLat), round5(centerLng)) },
+                            onClick = {
+                                onPick(
+                                    round5(centerLat),
+                                    round5(centerLng),
+                                    address?.takeIf { it.hasContent }?.shortLabel,
+                                )
+                            },
                             shape = MaterialTheme.shapes.medium,
                         ) { Text("用这个位置") }
                     }

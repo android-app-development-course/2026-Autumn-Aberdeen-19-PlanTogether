@@ -37,3 +37,32 @@ data class PoiSearchResponse(
     val items: List<PoiSuggestion>,
     val message: String? = null,
 )
+
+/**
+ * 逆地理编码结果：把一对经纬度翻译成「这里是哪儿」。
+ *
+ * 用途是地图选点 —— 用户把准星拖到地方之后，下面直接显示省市区街道，
+ * 不用再自己去想「这是哪条街」然后手打。
+ *
+ * 同样遵守「拿不到就是 null」：高德在海上、荒野、以及港澳台部分区域
+ * 只给一个很粗的 formatted_address，甚至给空串，客户端要能接受。
+ */
+data class ReverseGeocodeResult(
+    /** 高德给的一整句，例如「浙江省杭州市西湖区西湖街道杭州西湖风景名胜区」。 */
+    val address: String?,
+    val province: String?,
+    val city: String?,
+    val district: String?,
+    /** 街道/乡镇，例如「祖庙街道」。 */
+    val township: String?,
+    /** 门牌所在的路名，例如「北山街」。 */
+    val street: String?,
+    /** 所在商圈，例如「西湖」。 */
+    val businessArea: String?,
+    /**
+     * false 表示服务端没配高德 Key。和 [PoiSearchResponse.configured] 一样，
+     * 这是正常状态而不是错误，客户端据此把地址栏藏起来就好。
+     */
+    val configured: Boolean,
+    val message: String? = null,
+)

@@ -874,3 +874,80 @@ fun handleMethodNotSupported(ex: HttpRequestMethodNotSupportedException) = ... 4
 - 这次只修了 `MapPicker.kt`。全项目另外只有 `ReorderablePlaceList.kt` 用了 `pointerInput`，
   它用的是 `dragOffset += amount.y` 累加，没有同样的问题（已核对）
 - 拖动时地图没有惯性/回弹，松手就停 —— 简单但够用
+
+## 2026-11-16 · 第十三轮：接上高德真实 Key，并把逆地理编码接进来
+
+### 起因
+
+用户自己在高德控制台申请到了「Web服务」类型的 Key，问「如果我想接高德我需要怎么接」。
+上一轮（第七轮）已经把后端代理写好了，只是没配 Key 一直跑在 `configured=false` 的降级态。
+这一轮把 Key 真正配进去，并把同一把 Key 的另一个能力（逆地理编码）接上。
+
+### 配 Key 的过程
+
+Key 只走环境变量 `PLANTOGETHER_AMAP_KEY`，**不写进 `application.yml`**（那个文件跟着 git 走）：
+
+```
+# 当前会话生效
+$env:PLANTOGETHER_AMAP_KEY="你的Key"；gradle bootRun
+
+# 长期生效（写进用户环境变量）
+[Environment]::SetEnvironmentVariable('PLANTOGETHER_AMAP_KEY','你的Key','User')
+```
+
+配好之后 `GET /api/health` 从 `amap:"off"` 变成 `amap:"on"`，App 的「服务器设置 → 保存并测试」
+会多出一行「地图数据：已接好（能搜店名带出评分）」。
+
+真实链路验证（不是假响应）：`POST /api/auth/login` 拿 token →
+`GET /api/poi/search?q=楼外楼&city=杭州` → 返回 3 条，`楼外楼(杭州西湖风景名胜区店)`
+评分 4.6 / 人均 155.00 / 营业 10:30-14:00 16:30-20:30，经纬度 `30.250209,120.140723`。
+
+### 新增：逆地理编码（经纬度 → 地址）
+
+**后端**
+
+- `poi/PoiDtos.kt` 新增 `ReverseGeocodeResult`：`address / province / city / district /
+  township / street / businessArea / configured / message`，全部可空
+- `poi/AmapPoiService.kt` 新增 `fun reverseGeocode(latitude: Double?, longitude: Double?, radius: Int = 200)`
+  - 走 v3 的 `geocode/regeo`（v5 没有逆地理编码），`extensions=base` 只取
+    `addressComponent` + `formatted_address`，不取 `all`（`all` 会多带道路交叉口和 POI 列表，白花流量）
+  - 高德要求 `location=经度,纬度` 这个顺序，写反会落到地球另一头 —— 代码里用 `"%.6f,%.6f".format(Locale.US, longitude, latitude)`
+  - 缓存按小数点后 4 位（约 11 米）合并，5 分钟内同一个点直接复用
+  - 坐标缺失或越界返回 `{ configured: true, message: "坐标不合法" }`，**不是 400**
+  - infocode 翻译复用搜索那套（10001-10004 = Key 无效，10020/10021/10029 = 配额用完）
+  - 高德「没有内容」时返回空数组 `[]` 而不是空串，`clean()` 一并挡掉
+- `poi/PoiController.kt` 新增 `GET /api/poi/regeo?lat=&lng=&radius=`，参数都是可空的
+- `application.yml` 新增 `app.amap.regeo-endpoint`，同样可用 `PLANTOGETHER_AMAP_REGEO_ENDPOINT` 覆盖
+
+**App**
+
+- `data/ApiModels.kt` 新增 `ReverseGeocodeResult`，带两个计算属性：
+  - `shortLabel`：拼「省 + 市 + 区 + 街道」，缺哪段跳哪段，全缺时退回整句 `address`
+  - `hasContent`：没配 Key / 没查到时为 false，调用方据此整行不占地方
+- `data/ApiService.kt` 新增 `GET api/poi/regeo`
+- `ui/MapPicker.kt`：
+  - `LaunchedEffect(centerLat, centerLng)` 里 **先 `delay(700)` 再查** —— 拖动过程中一直查会把配额烧光
+  - 经纬度那行下面显示 `📍 广东省广州市南沙区横沥镇`（primary 色）；查的过程中显示「正在认这个位置…」
+  - `onPick` 签名从 `(Double, Double) -> Unit` 改成 `(Double, Double, String?) -> Unit`，多回传一个地址
+- `ui/ItineraryTab.kt`：接住第三个参数，**地址栏空着才填**，用户写过的绝不覆盖
+
+### 验证
+
+- 后端 `compileKotlin` BUILD SUCCESSFUL；`GET /api/poi/regeo?lat=23.0276&lng=113.121`
+  → `{"address":"广东省佛山市禅城区祖庙街道鸿业新天地和苑兆祥公园","province":"广东省","city":"佛山市","district":"禅城区","township":"祖庙街道","street":"福宁路","businessArea":"祖庙","configured":true}`
+- 未登录 → 401；缺参数、越界坐标 → 200 + `"坐标不合法"`（不是 500）
+- App 走查（截图 `u1-regeo.png` / `u2-dragged.png`）：选点弹窗底部出现 `📍 广东省广州市南沙区横沥镇`；
+  拖动后地址跟着变（`22.77264 / 113.46996`）；点「用这个位置」后编辑器地址栏自动填上同一句
+- 单测 18 例全绿；冒烟 **93 → 103 项全通过**（新增逆地理编码 9 条断言）
+
+### 依赖变化
+
+**无新增依赖。** 逆地理编码是同一把 Key 的另一个 HTTP 接口，还是 `java.net.http.HttpClient`。
+
+### 遗留
+
+- 逆地理编码目前只用在「地图选点」。地点卡片上还没有显示「这是哪儿」，因为
+  `Place.address` 本来就是用户自己填的，再叠一层高德地址反而啰嗦
+- 没做「按地名搜过去」：选点里只能拖，不能输入「佛山祖庙」直接跳。要做的话得接
+  `v3/geocode/geo`（正向地理编码），半小时的活
+- 配额：现在一次选点停手算一次调用。如果以后给地点卡片也加自动地址，要把缓存 TTL 拉长

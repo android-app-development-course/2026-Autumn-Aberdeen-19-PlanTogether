@@ -195,6 +195,44 @@ data class PoiSearchResponse(
     val message: String? = null,
 )
 
+/**
+ * 经纬度对应的地址（后端代理高德逆地理编码）。
+ *
+ * 只用来给用户看「这是哪儿」，不参与保存 —— 保存的仍然是坐标。
+ * 海上/荒野可能只有 [address] 或什么都没有，所以全都可空。
+ */
+data class ReverseGeocodeResult(
+    val address: String? = null,
+    val province: String? = null,
+    val city: String? = null,
+    val district: String? = null,
+    val township: String? = null,
+    val street: String? = null,
+    val businessArea: String? = null,
+    val configured: Boolean = true,
+    val message: String? = null,
+) {
+    /** 一行能看懂的短地址：优先「省市区街道」，没有就退回整句。 */
+    val shortLabel: String?
+        get() {
+            val head = listOfNotNull(
+                province?.takeIf { it.isNotBlank() },
+                city?.takeIf { it.isNotBlank() && it != province },
+                district?.takeIf { it.isNotBlank() },
+            ).joinToString("")
+            val tail = listOfNotNull(
+                township?.takeIf { it.isNotBlank() },
+                street?.takeIf { it.isNotBlank() },
+            ).joinToString("")
+            val combined = (head + tail).takeIf { it.isNotBlank() }
+            return combined ?: address?.takeIf { it.isNotBlank() }
+        }
+
+    /** 有值得显示的内容吗？（没配 Key、坐标不合法、报错时都不该占用一行） */
+    val hasContent: Boolean
+        get() = configured && shortLabel != null
+}
+
 data class LinkResponse(
     val id: Long,
     val url: String,
