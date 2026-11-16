@@ -9,6 +9,8 @@ import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 @Service
@@ -356,6 +358,19 @@ class TripService(
         )
     }
 
+    /**
+     * 有坐标、但用户没手抄链接时，自动拼一个高德定位链接。
+     *
+     * 之前「地图」按钮只在 mapLink 非空时才出现，而 mapLink 是纯手填字段，
+     * 结果大部分地点压根没有按钮 —— 队友看到的就是「地图功能用不了」。
+     * 既然坐标已经能定位，就没必要再让人手抄一遍链接；用户自己填的优先。
+     */
+    private fun autoMapLink(latitude: Double?, longitude: Double?, name: String): String? {
+        if (latitude == null || longitude == null) return null
+        val encoded = URLEncoder.encode(name, StandardCharsets.UTF_8)
+        return "https://uri.amap.com/marker?position=$longitude,$latitude&name=$encoded&coordinate=gaode&callnative=1"
+    }
+
     private fun Place.toResponse() = PlaceResponse(
         id = id,
         name = name,
@@ -369,7 +384,7 @@ class TripService(
         stayLength = stayLength,
         notes = notes,
         backupOption = backupOption,
-        mapLink = mapLink,
+        mapLink = mapLink?.takeIf { it.isNotBlank() } ?: autoMapLink(latitude, longitude, name),
         rating = rating,
         avgCost = avgCost,
         openTime = openTime,

@@ -91,12 +91,30 @@ fun ServerSettingsDialog(
                             Text("正在试连…", style = MaterialTheme.typography.bodySmall)
                         }
 
-                    is MainViewModel.ServerCheck.Ok ->
+                    is MainViewModel.ServerCheck.Ok -> {
                         Text(
                             "✓ ${c.display}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                        // 地图搜店名要后端配高德 Key，配没配在这里说清楚，
+                        // 免得队友搜不出结果以为是 App 坏了。
+                        when (c.amapOn) {
+                            true -> Text(
+                                "地图数据：已接好（能搜店名带出评分）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+
+                            false -> Text(
+                                "地图数据：这台服务器没配高德 Key，搜店名不可用，其他功能不受影响",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+
+                            null -> Unit
+                        }
+                    }
 
                     is MainViewModel.ServerCheck.Failed ->
                         Text(

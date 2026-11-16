@@ -571,3 +571,107 @@ places/checklist/decisions，比较归一化后的名字（去空格），命中
 - **没有动效**：页面切换、卡片入场都是默认的，没有过渡动画
 - **深色主题没走查**：配色定义了，但只在浅色下截图验证过
 - 行程页仍是普通 `Column`（为了支持长按拖拽排序），行程很长时没有虚拟化
+
+## 2026-11-16 · 第十轮：队友说「地图用不了」
+
+### 起因
+
+组员在群里反馈「从 GitHub 下的版本地图用不了」。先把事实一条条核对完，再动手：
+
+- 仓库 `origin/main` = 本地 `HEAD`（`15e61e4`），推送早就成功了
+- 仓库里**没有任何 APK**：`.gitignore:17` 排除 `dist/`
+- 但 **GitHub Releases 里有 `v0.9`**，asset 就是 `app-debug.apk`（md5 `91d74b9d`，
+  和本地 `dist/app-debug.apk` 一致）—— 所以组员拿到的确实是第九轮那版
+- 那版 APK 本身没坏：Release 里的包能正常装上、能登录、能看行程
+
+问题出在「地图」这件事被拆成了三块能力，而三块的门槛不一样：
+
+| 能力 | 真正的前提 | 当时的表现 |
+|------|-----------|-----------|
+| 「地图」Tab 示意图 | 地点填了经纬度 | 种子数据里 4 个地点只有 1 个有 `mapLink` |
+| 地点卡「地图」按钮 | `place.mapLink` 非空才渲染 | 3 个地点**根本没有按钮** |
+| 搜店名带出评分 | 后端配 `PLANTOGETHER_AMAP_KEY` | 不配时只有一句「先手动填吧」 |
+
+第一条和第二条咬在一起：`mapLink` 是纯手填字段，后端只存不生成。所以「有坐标但没手抄链接」
+的地点就没有地图按钮 —— 队友看到一堆地点没有地图入口，自然判断成「地图坏了」。
+
+### 改了什么
+
+**1. 有坐标就自动生成地图链接**（`backend/src/main/kotlin/com/plantogether/trip/TripService.kt`）
+
+`Place.toResponse()` 里原来直接 `mapLink = mapLink`，改成：
+
+```kotlin
+mapLink = mapLink?.takeIf { it.isNotBlank() } ?: autoMapLink(latitude, longitude, name)
+```
+
+```kotlin
+private fun autoMapLink(latitude: Double?, longitude: Double?, name: String): String? {
+    if (latitude == null || longitude == null) return null
+    val encoded = URLEncoder.encode(name, StandardCharsets.UTF_8)
+    return "https://uri.amap.com/marker?position=$longitude,$latitude&name=$encoded&coordinate=gaode&callnative=1"
+}
+```
+
+三个要点：
+
+- **读时生成，不写库** —— 老数据不用迁移，重启就生效
+- **用户手填的链接永远优先**，只在空的时候才拼
+- 没有坐标时依旧返回 `null`（不编造位置）
+
+**2. 健康检查带上高德开关**（`backend/src/main/kotlin/com/plantogether/web/HealthController.kt`）
+
+原来只返回 `{status, service}`，现在多一个字段：
+
+```json
+{"status":"ok","service":"plantogether-backend","amap":"off"}
+```
+
+`amap` 直接读 `AmapPoiService.configured`（即 `apiKey.isNotBlank()`）。
+
+**3. 「服务器设置」连上就告诉你高德接没接**（`MainViewModel.kt` + `ServerSettingsDialog.kt`）
+
+`ServerCheck.Ok` 加了一个 `amapOn: Boolean?` 字段，试连成功后按值追加一行：
+
+- `true` → 「地图数据：已接好（能搜店名带出评分）」
+- `false` → 「地图数据：这台服务器没配高德 Key，搜店名不可用，其他功能不受影响」
+- `null`（老后端没这个字段）→ 不显示
+
+这样队友不用等搜不出东西才来问。
+
+**4. 「地图」Tab 列出缺坐标的地点**（`android/app/src/main/kotlin/com/plantogether/app/ui/MapTab.kt`）
+
+新增 `unplotted`，列表底部多一块：
+
+```
+▍没有坐标的地点（1）
+临时无坐标地点
+补上经纬度（编辑地点时搜店名最快），它们就会出现在上图。
+```
+
+空态文案也从两行改成三行，直接告诉你去哪儿补坐标。
+
+### 验证
+
+- 后端 `compileKotlin` BUILD SUCCESSFUL；`GET /api/health` → `{"...","amap":"off"}`
+- `GET /api/trips/3/places` 四个地点**全部**有 `mapLink`（三个是自动拼的，西湖断桥保留手填那条）
+- App `compileDebugKotlin` / `assembleDebug` BUILD SUCCESSFUL
+- 模拟器走查：
+  - 详情页三个原本没按钮的地点，现在都有「地图」
+  - 「地图」Tab 底部出现「没有坐标的地点（1）」（临时造了个无坐标地点验证，验完已删）
+  - 服务器设置试连后显示「✓ 已连接到…」+「地图数据：这台服务器没配高德 Key…」
+- 冒烟测试从 88 项扩到 **93 项**（新增「地图链接自动生成 / 健康检查高德开关」一节共 5 条：
+  有坐标自动出链接、手填链接优先、没坐标不编造、健康检查免登录、健康检查带 amap 开关），全通过
+- 清理：临时地点 id=257 已 DELETE，四个地点恢复原状
+
+### 依赖变化
+
+**无新增依赖。**
+
+### 遗留
+
+- 自动拼的是 `uri.amap.com/marker`，**默认用高德**。如果用户手机只装了百度地图，点开会走浏览器。
+  要更聪明得在地点里存「用户偏好地图」，属于产品决策，这轮没做
+- 高德 Key 仍未配，真实 POI 数据（评分/人均/营业时间）依然是假响应验证过的
+- 示意图仍然不画真实路线，缺坐标的地点只列名字不列原因（比如「没填」和「只填了一个」没区分）
+

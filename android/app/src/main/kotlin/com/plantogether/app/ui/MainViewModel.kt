@@ -259,7 +259,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     sealed interface ServerCheck {
         data object Idle : ServerCheck
         data object Testing : ServerCheck
-        data class Ok(val display: String) : ServerCheck
+        data class Ok(val display: String, val amapOn: Boolean? = null) : ServerCheck
         data class Failed(val message: String) : ServerCheck
     }
 
@@ -280,8 +280,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { settingsStore.saveBaseUrl(ApiClient.baseUrl) }
             _serverCheck.value = try {
-                ApiClient.api.health()
-                ServerCheck.Ok("已连接到 ${ApiClient.baseUrl}")
+                val health = ApiClient.api.health()
+                ServerCheck.Ok(
+                    display = "已连接到 ${ApiClient.baseUrl}",
+                    amapOn = health["amap"]?.equals("on", ignoreCase = true),
+                )
             } catch (e: Exception) {
                 ServerCheck.Failed(errorMessage(e))
             }

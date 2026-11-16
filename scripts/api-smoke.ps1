@@ -349,6 +349,40 @@ Check "人均与营业时间也能存" ($rated.Json.avgCost -eq "85.00" -and $ra
 Check "评分快照落地后能读回" (@($(Invoke-Api GET "/api/trips/$tripId/places" $null $tokenA).Json | Where-Object { $_.id -eq $rated.Json.id }).rating -eq "4.3")
 $null = Invoke-Api DELETE "/api/trips/$tripId/places/$($rated.Json.id)" $null $tokenA
 
+Write-Host "`n== 地图链接自动生成 / 健康检查高德开关 ==" -ForegroundColor Cyan
+# 只填坐标不填 mapLink，后端应该在读的时候自动拼一个高德 marker 链接
+$withCoord = Invoke-Api POST "/api/trips/$tripId/places" @{
+    name      = "自动地图链接测试点"
+    latitude  = 30.2408
+    longitude = 120.101
+} $tokenA
+Check "有坐标时读回自动生成的 mapLink" (
+    -not [string]::IsNullOrWhiteSpace($withCoord.Json.mapLink) -and
+    $withCoord.Json.mapLink -like "*uri.amap.com/marker*120.101,30.2408*"
+) "mapLink=$($withCoord.Json.mapLink)"
+
+# 用户手填的链接不能被自动生成覆盖
+$manual = Invoke-Api POST "/api/trips/$tripId/places" @{
+    name      = "手填链接测试点"
+    latitude  = 30.2408
+    longitude = 120.101
+    mapLink   = "https://example.com/my-own-map"
+} $tokenA
+Check "手填的 mapLink 优先保留" ($manual.Json.mapLink -eq "https://example.com/my-own-map") "mapLink=$($manual.Json.mapLink)"
+
+# 没坐标就不该编造链接
+$noCoord = Invoke-Api POST "/api/trips/$tripId/places" @{ name = "无坐标测试点" } $tokenA
+Check "没坐标时 mapLink 为空" ([string]::IsNullOrWhiteSpace($noCoord.Json.mapLink)) "mapLink=$($noCoord.Json.mapLink)"
+
+$null = Invoke-Api DELETE "/api/trips/$tripId/places/$($withCoord.Json.id)" $null $tokenA
+$null = Invoke-Api DELETE "/api/trips/$tripId/places/$($manual.Json.id)" $null $tokenA
+$null = Invoke-Api DELETE "/api/trips/$tripId/places/$($noCoord.Json.id)" $null $tokenA
+
+# 健康检查要带 amap 开关字段，App 的「服务器设置」靠它说清楚地图能力
+$health = Invoke-Api GET "/api/health" $null $null
+Check "健康检查免登录可用" ($health.Status -eq 200) "status=$($health.Status)"
+Check "健康检查带 amap 开关" ($health.Json.amap -eq "on" -or $health.Json.amap -eq "off") "amap=$($health.Json.amap)"
+
 Write-Host "`n== 删除行程级联清理 ==" -ForegroundColor Cyan
 $trip2 = Invoke-Api POST "/api/trips" @{ title = "待删除的行程" } $tokenA
 $t2 = $trip2.Json.id

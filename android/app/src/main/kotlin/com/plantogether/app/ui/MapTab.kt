@@ -40,6 +40,9 @@ fun MapTab(trip: TripResponse?, places: List<PlaceResponse>) {
     val plotted = remember(places) {
         places.filter { it.latitude != null && it.longitude != null }.sortedBy { it.sortOrder }
     }
+    val unplotted = remember(places) {
+        places.filter { it.latitude == null || it.longitude == null }.sortedBy { it.sortOrder }
+    }
     val context = LocalContext.current
 
     Column(Modifier.fillMaxSize()) {
@@ -57,7 +60,9 @@ fun MapTab(trip: TripResponse?, places: List<PlaceResponse>) {
                 if (plotted.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            "给地点填上经纬度，这里就会出现示意图。\n（本地图是手绘示意图，不做真实导航）",
+                            "给地点填上经纬度，这里就会出现示意图。\n" +
+                                "点行程页的地点卡片「编辑」，或者在添加地点时搜店名自动带出坐标。\n" +
+                                "（本地图是手绘示意图，不做真实导航）",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -116,6 +121,24 @@ fun MapTab(trip: TripResponse?, places: List<PlaceResponse>) {
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
+                }
+            }
+            if (unplotted.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    SectionLabel("没有坐标的地点（${unplotted.size}）")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        unplotted.joinToString("、") { it.name },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "补上经纬度（编辑地点时搜店名最快），它们就会出现在上图。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             item {

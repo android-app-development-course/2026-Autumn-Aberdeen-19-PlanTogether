@@ -16,7 +16,7 @@ D:\PlanTogether\
 ├── docs\
 │   └── Change_Log.md                   ← 迭代记录（每次改了什么）
 ├── scripts\
-│   ├── api-smoke.ps1          ← 后端接口冒烟测试（88 项断言）
+│   ├── api-smoke.ps1          ← 后端接口冒烟测试（93 项断言）
 │   ├── seed-demo.ps1          ← 生成一份可用的演示数据
 │   └── package-for-team.ps1   ← 打包成「源码 zip + APK」发给组员
 ├── dist\                      ← 打包产物（源码 zip / APK），不参与开发
@@ -131,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File scripts\seed-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
 ```
 
-覆盖注册、邀请码加入、角色权限、协作编辑、评论、投票改票、定案、清单、动态、导出、级联删除、变更计数、乐观锁冲突、成员主动退出、错误提示是否说人话、高德 POI 代理与评分快照，共 88 项断言。
+覆盖注册、邀请码加入、角色权限、协作编辑、评论、投票改票、定案、清单、动态、导出、级联删除、变更计数、乐观锁冲突、成员主动退出、错误提示是否说人话、高德 POI 代理与评分快照、地图链接自动生成、健康检查高德开关，共 93 项断言。
 
 ## 三、技术栈
 
@@ -188,6 +188,8 @@ powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
 ### 收尾
 - ✅ **导出 Markdown**：整趟行程导出为可读文本（行程/链接/决策/清单/预算/成员/讨论），可复制或直接分享
 - ✅ 示意图画布地图：按坐标相对位置画点、按顺序连线、编号图例，点击跳外部地图 App
+- ✅ **只要填了经纬度就有「地图」按钮**：没手抄地图链接的地点，后端自动拼一个高德 marker 链接
+  （`uri.amap.com/marker?position=lng,lat&name=店名`），老数据不用重填；你自己填的链接优先
 
 ### 使用体验（第六轮补齐）
 - ✅ **服务器地址可配置**：登录页底部「服务器设置」可改后端地址，保存前自动试连并给出中文提示
@@ -274,6 +276,8 @@ $env:PLANTOGETHER_AMAP_KEY="你的Key"; gradle bootRun
 
 Key 申请：https://lbs.amap.com/api/webservice/create-project-and-key （选「Web服务」类型，个人可申请，有免费额度）。
 **不配 Key 也能跑**——搜索框会显示「这个服务器还没接地图服务，先手动填吧」，其他功能不受影响。
+登录页「服务器设置 → 保存并测试」连上之后，会直接告诉你这台服务器的高德是「已接好」还是「没配 Key」，
+不用等搜不出东西才猜。
 
 为什么不在 App 里直接调高德：APK 是可以被 unzip 的，Key 打进去等于送人；放后端还能统一做缓存
 （同一个城市 + 关键词 5 分钟内复用，省配额）。
@@ -353,6 +357,9 @@ POST   /api/trips/{id}/decisions/{did}/options/{oid}/vote
 # 导出
 GET    /api/trips/{id}/export              → text/markdown
 
+# 健康检查（免登录，App「服务器设置」试连用）
+GET    /api/health   → { status: "ok", service: "plantogether-backend", amap: "on" | "off" }
+
 # 地图 / POI（代理高德，Key 不出后端）
 GET    /api/poi/search?q=西湖&city=杭州&limit=10
        → { configured, items: [{ name, address, latitude, longitude, type,
@@ -385,7 +392,8 @@ GET    /api/health                         → { status: "ok", service: "..." }
 ## 八、已知限制
 
 - 排序用「长按拖动」或 ↑↓ 按钮，但**只支持同一天内**调整（跨天顺序由日期决定）
-- 地图是**示意图**：只画手填经纬度的地点，不做真实路线、距离、用时或导航
+- 地图是**示意图**：只画手填经纬度的地点，不做真实路线、距离、用时或导航。
+  地图页底部会列出「没有坐标的地点（N）」，补上经纬度就会出现在图上
 - 分享进来只取文本里的第一个 http(s) 链接；分享纯文本时会整段当作链接（可手动改）
 - 不抓取任何第三方页面内容，标题/说明需用户自己写（这是产品边界，不是缺陷）
 - **聊天记录导入是规则匹配，不是理解**：认出的是封闭词表里的地点/待办/决策，写得越含糊越容易漏。
@@ -443,6 +451,31 @@ GET    /api/health                         → { status: "ok", service: "..." }
 
 - 建一个 Gitee / 公司内网 Git 仓库，把源码推上去，组员 `git clone`
 - 好处：能看到每次改动（`docs\Change_Log.md`）、可以提 issue、各自开分支
+
+### ⚠️ 组员从 GitHub 上能拿到什么
+
+**仓库里没有 APK。** `.gitignore` 第 17 行排除了 `dist/`，所以 `git clone` 下来只有源码：
+
+| 组员想要 | 从哪儿拿 |
+|---------|---------|
+| 装到手机上直接看界面 | **Releases 页**下载 `app-debug.apk`（不是 Code → Download ZIP） |
+| 改代码 / 一起开发 | `git clone` 源码，按上面「方式一」跑起来 |
+| 只看文档 / 商业计划 | 仓库首页的 README / `.md` / `.pptx` |
+
+三条容易被误会的点：
+
+1. **点「Code → Download ZIP」拿到的是源码，不是安装包**，解压出来是 `android/` 和 `backend/` 两个目录，装不了。
+2. **就算装了 APK，也要连后端才有数据**：默认地址是 `127.0.0.1:8080`，在组员手机上指向他自己，
+   必须在登录页「服务器设置」里改成你的局域网 IP（见「方式二」）。
+3. **地图相关功能有三块，只有一块需要联网/Key**：
+
+| 功能 | 需要什么 | 没有时会怎样 |
+|------|---------|------------|
+| 「地图」Tab 示意图 | 只要地点填了经纬度 | 空白提示 + 底部列出「没有坐标的地点（N）」 |
+| 地点卡「地图」按钮 | 只要地点填了经纬度 | 现在会自动拼高德链接，所以有坐标就有按钮 |
+| 搜店名带出评分 | 后端配 `PLANTOGETHER_AMAP_KEY` | 显示「这个服务器还没接地图服务，先手动填吧」 |
+
+「服务器设置 → 保存并测试」连上之后会直接写明高德是否已接好，不用靠猜。
 
 ### 发送清单
 
