@@ -438,6 +438,7 @@ private fun PlaceEditorDialog(
     var avgCost by remember(initial) { mutableStateOf(initial?.avgCost.orEmpty()) }
     var openTime by remember(initial) { mutableStateOf(initial?.openTime.orEmpty()) }
     var tried by remember { mutableStateOf(false) }
+    var mapPickerOpen by remember { mutableStateOf(false) }
 
     val latitudeResult = parseOptionalNumber(latitude)
     val longitudeResult = parseOptionalNumber(longitude)
@@ -540,6 +541,14 @@ private fun PlaceEditorDialog(
                             modifier = Modifier.weight(1f),
                         )
                     }
+                    // 手抄坐标太反人类，给一条「地图上点一下」的路。
+                    // 选完之后把坐标和（如果当时是空的）地图链接都填上。
+                    TextButton(
+                        onClick = { mapPickerOpen = true },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    ) {
+                        Text("在地图上选点 ›", style = MaterialTheme.typography.labelLarge)
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row {
                         ValidatedField(
@@ -619,5 +628,27 @@ private fun PlaceEditorDialog(
                 }
             }
         }
+    }
+
+    // 选点器自己是一个全屏 Dialog，放在编辑器 Dialog 外面当兄弟节点，
+    // 不然两层 Dialog 叠在一起时下层会吃掉触摸事件。
+    if (mapPickerOpen) {
+        MapPickerDialog(
+            initialLat = latitudeResult.orNull(),
+            initialLng = longitudeResult.orNull(),
+            title = "选择「${name.ifBlank { "这个地点" }}」的位置",
+            onDismiss = { mapPickerOpen = false },
+            onPick = { lat, lng ->
+                latitude = lat.toString()
+                longitude = lng.toString()
+                // 坐标变了，旧的自动地图链接就过期了（点开还是老位置）。
+                // 机器拼出来的那种（带 position=）直接清掉，交给后端按新坐标重新生成；
+                // 用户手填的其它链接不动。
+                if (mapLink.contains("position=")) {
+                    mapLink = ""
+                }
+                mapPickerOpen = false
+            },
+        )
     }
 }

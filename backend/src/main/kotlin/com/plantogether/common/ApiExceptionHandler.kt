@@ -9,8 +9,10 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+import org.springframework.web.servlet.resource.NoResourceFoundException
 
 @RestControllerAdvice
 class ApiExceptionHandler {
@@ -97,6 +99,21 @@ class ApiExceptionHandler {
     fun handleMissingParam(ex: MissingServletRequestParameterException): ResponseEntity<Map<String, String>> =
         ResponseEntity.status(HttpStatus.BAD_REQUEST)
             .body(mapOf("error" to "缺少必要参数「${ex.parameterName}」"))
+
+    /**
+     * 路径写错了（比如 /api/trips/3/places/5 这种我们根本没实现的单条查询）。
+     * 没有这条的话会掉进下面的兜底，变成一句「服务器出了点问题」——把客户端 bug 说成服务端事故。
+     */
+    @ExceptionHandler(NoResourceFoundException::class)
+    fun handleNoResource(ex: NoResourceFoundException): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(mapOf("error" to "没有这个接口：${ex.resourcePath}"))
+
+    /** 方法用错了（对只支持 PUT 的地址发了 PATCH 之类）。 */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException::class)
+    fun handleMethodNotSupported(ex: HttpRequestMethodNotSupportedException): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+            .body(mapOf("error" to "这个地址不支持 ${ex.method} 请求"))
 
     /**
      * 兜底：任何没被上面接住的异常都记一条带堆栈的日志，

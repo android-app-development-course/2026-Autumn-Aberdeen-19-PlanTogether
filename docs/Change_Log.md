@@ -675,3 +675,121 @@ private fun autoMapLink(latitude: Double?, longitude: Double?, name: String): St
 - 高德 Key 仍未配，真实 POI 数据（评分/人均/营业时间）依然是假响应验证过的
 - 示意图仍然不画真实路线，缺坐标的地点只列名字不列原因（比如「没填」和「只填了一个」没区分）
 
+## 2026-11-16 · 第十一轮：在地图上选点
+
+### 起因
+
+用户反馈：「我在自己添加地点的时候无法通过地图选点」。
+
+第十轮把「有坐标就自动出地图链接」补上了，但坐标本身还是得**手抄**——大多数人根本不知道自己
+要去的地方是东经多少度。打开高德复制坐标再贴回来，是这一整条流程里最反人类的一步。
+
+### 先验证，再动手
+
+接地图最省事的办法是上高德/百度地图 SDK，但它要单独申请 SDK Key、要定位权限、APK 涨十几 MB，
+而我们只需要「让人在地图上点一个位置」这一件事。于是先测「能不能自己拉瓦片」：
+
+| 服务 | 结果 |
+|------|------|
+| `tile.openstreetmap.org` | ❌ `http=000`，12 秒超时（本机不可达） |
+| `webrd01.is.autonavi.com`（`style=8`） | ✅ 200 / 16,635 字节 / 0.2 秒 |
+| `wprd01.is.autonavi.com`（`style=7`） | ✅ 200 / 97,176 字节 / 0.2 秒 |
+
+参数实测：`scl=1` → 256×256，`scl=2` → 512×512；`style=7` 是标准路网图，`style=8` 是卫星叠加。
+选 **`style=7` + `scl=1` + 256px**，并下载了杭州西湖断桥的 `z=16 / x=54640 / y=26984` 瓦片看图，
+确认「白堤」「断桥残雪」这些标注与真实地理吻合 —— 方案可行。
+
+**结论：不接 SDK，自己拉瓦片 + Canvas 绘制。零权限、零新依赖。**
+
+### 做了什么
+
+**1. `data/MapTiles.kt`（新建）—— 瓦片的取与缓存**
+
+```kotlin
+private fun urlFor(z: Int, x: Int, y: Int): String {
+    val host = hosts[Math.floorMod(x + y, hosts.size)]
+    return "https://$host.is.autonavi.com/appmaptile" +
+        "?lang=zh_cn&size=1&scl=1&style=7&x=$x&y=$y&z=$z"
+}
+```
+
+- 三级取：**内存 → 磁盘 → 网络**。内存用 `LinkedHashMap(accessOrder = true)` 做 LRU，最多 96 张
+- 解码用 `Bitmap.Config.RGB_565`：底图不需要高保真，省一半内存（96 张约 12MB）
+- 磁盘缓存在 `cacheDir/map_tiles/{z}/{x}/{y}.png`，第二次打开同一片区域不再走网络
+- 4 个镜像域名轮换（`wprd01`–`wprd04`），少撞限流
+- `peek()` 是同步的内存查询 —— 拖动时每帧都要用，不能挂起
+
+**2. `ui/MapPicker.kt`（新建）—— 地图对话框**
+
+Web Mercator 投影自己算，四种换算各一个函数（`worldX` / `worldY` / `lngOf` / `latOf`），
+`tileRange` 按当前视野算出要画哪些瓦片，`LaunchedEffect` 把缺的逐张拉回来。
+
+交互上做了一个取舍：**准星钉在屏幕正中，地图跟着手指拖**，而不是「点一下地图、图钉再飞过去」。
+理由是手指会挡住目标位置，缩放到街道级别时尤其明显。
+
+其他细节：
+
+- 跨 180 度经线时给 `dx` 补一个整圈（`± worldSize`），不然地图边上会空一条
+- 缩放 3–18 级，切换时重置 `failedTiles` / `tileVersion`
+- 加载中右上角转圈；拉失败**不重试**（网络烂时重试会打成死循环），只显示「底图没加载出来，检查一下网络」
+- 底部实时显示当前中心点的经纬度（5 位小数），选完按 5 位小数回填
+
+**3. `ui/ItineraryTab.kt` —— 地点编辑器接线**
+
+纬度/经度那一行下面加一个 `TextButton("在地图上选点 ›")`。选点器自己是一个全屏 `Dialog`，
+放在编辑器 `Dialog` **外面当兄弟节点**，不嵌在里面 —— 两层 Dialog 叠起来时下层会吃掉触摸事件。
+
+回填时还多做了一件事：**清掉过期的自动地图链接**。
+
+```kotlin
+if (mapLink.contains("position=")) {
+    mapLink = ""
+}
+```
+
+因为坐标一变，之前自动拼的 `uri.amap.com/marker?position=老坐标` 就指错地方了。
+机器拼的那种直接清掉交给后端重新生成，用户手填的链接不动。
+
+**4. `backend/src/main/kotlin/com/plantogether/common/ApiExceptionHandler.kt` —— 顺手修的 404 bug**
+
+走查时用 `GET /api/trips/3/places/5` 探接口，返回的是 `500 服务器出了点问题`。实际原因是我们
+只实现了 `PUT/DELETE /places/{id}`，没有 `GET`，Spring 抛 `NoResourceFoundException` /
+`HttpRequestMethodNotSupportedException`，全掉进了兜底 handler，把「路径写错了」说成「服务器出事故了」。
+
+补了两个 handler：
+
+```kotlin
+@ExceptionHandler(NoResourceFoundException::class)
+fun handleNoResource(ex: NoResourceFoundException) = ... 404 "没有这个接口：${ex.resourcePath}"
+
+@ExceptionHandler(HttpRequestMethodNotSupportedException::class)
+fun handleMethodNotSupported(ex: HttpRequestMethodNotSupportedException) = ... 405 "这个地址不支持 ${ex.method} 请求"
+```
+
+### 验证
+
+- 瓦片方案先离线验证：断桥瓦片下载看图，地理对得上
+- 后端 `compileKotlin` BUILD SUCCESSFUL；`GET /api/nope` → 404，`GET /api/trips/3/places/5` → 405
+- App `compileDebugKotlin` / `assembleDebug` BUILD SUCCESSFUL
+- 模拟器走查（`D:\PlanTogether\.tools\shots\`）：
+  - `p2-editor.png`：地点编辑器里出现「在地图上选点 ›」
+  - `p3-picker.png` / `p6-picker-final.png`：地图打开，准星落在西湖断桥，能看到街道和地名标注
+  - 拖动：经度从 `120.14890` 变到 `120.14948`（坐标实时跟着变）
+  - 缩放：连点两次「＋」，视野收紧到能看清「断桥残雪」「平湖秋月」
+  - 回填：选点后纬度/经度变成 `30.25893 / 120.14932`，同时地图链接被清空
+  - 保存后 `GET /api/trips/3/places` 拿到新坐标，`mapLink` 是后端按新坐标重新生成的
+    （`position=120.14932,30.25893`）—— 整条链路闭合
+- 冒烟测试 **93 项全通过**；单元测试 18 例全绿（本轮没动解析逻辑，只是确认没波及）
+- 走查后把演示数据改回原坐标（西湖断桥 `30.2587 / 120.1489`）
+
+### 依赖变化
+
+**无新增依赖。** 瓦片用现有的 OkHttp 拉，用 `androidx.compose.foundation.Canvas` 画。
+
+### 遗留
+
+- 瓦片是高德公开服务，**为课程演示直连**；商用需走高德官方地图 SDK 授权
+- 没有「按地名搜过去」的入口：现在打开地图要么落在已有坐标，要么落在全国视野（zoom 4）。
+  接了高德 POI 之后可以把搜索结果显示在地图上，但这轮没做
+- 断网时只有空白底图，坐标仍可拖取（这个行为是对的，只是没人会想在没有图的情况下选点）
+- 瓦片没有做「预取相邻级别」，放大时会有短暂的空白块
