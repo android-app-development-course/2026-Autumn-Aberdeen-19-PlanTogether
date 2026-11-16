@@ -537,13 +537,24 @@ GET    /api/poi/lookup?q=佛山祖庙&city=佛山
 
 先想清楚对方要做什么，再选发送方式。
 
-### 方式零：装完就能用（推荐）
+### 方式零：装完就能用（已经是常态了）
 
-先做一件事：**把后端部署到一台一直开着的服务器上**。做完之后，组员拿到的 APK 永远不用再换地址，
-你关机、换网络、断网都不影响他们。
+后端已经部署在一台一直开着的服务器上：
 
-完整步骤见 [docs/Deployment.md](docs/Deployment.md)（一台 Ubuntu 轻量云服务器，学生机 ¥38–99/年，
-用「IP + 8080 端口」访问**不需要备案**）。
+```
+http://114.132.180.202:8080
+```
+
+组员拿到的 APK 永远不用换地址，你关机、换网络、断网都不影响他们。
+
+打这个包：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-for-team.ps1 -Server http://114.132.180.202:8080
+```
+
+服务器怎么装的、怎么运维、出问题怎么查，全在 [docs/Deployment.md](docs/Deployment.md)。
+（当初选型：一台 Ubuntu 轻量云服务器，学生机 ¥38–99/年，用「IP + 8080 端口」访问**不需要备案**。）
 
 部署好之后，打包装 APK：
 

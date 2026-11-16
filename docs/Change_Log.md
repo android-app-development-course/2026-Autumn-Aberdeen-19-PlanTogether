@@ -1329,3 +1329,130 @@ powershell -ExecutionPolicy Bypass -File scripts\build-for-team.ps1 -Server http
 - 没有 HTTPS。走 `http://IP:8080` 意味着流量在公网上是明文（JWT 也一样）。
   要好就得买域名 + 证书，那就绕回备案了。
 - 高德 Key 仍在对话中公开过，需要用户自行作废重发。
+
+---
+
+## 2026-11-16 · 第十八轮：真的部署到服务器上了
+
+### 起因
+
+第十七轮把「部署需要的东西」做齐了，但服务器还没买。这一轮把它跑起来了：
+
+- 腾讯云轻量应用服务器，广州，2核4G/60GB，Ubuntu 24.04.4 LTS，到期 2026-12-16
+- 公网地址 `http://114.132.180.202:8080`
+
+### 过程中的四件事
+
+#### 1. root 密码登不进去
+
+用户给的是 root 密码，`ssh root@...` 一直是 `Permission denied (publickey,password)`。
+用 paramiko 逐个试用户名才找到答案：**这台实例只有 `ubuntu` 能密码登录**，root 被禁。
+
+```python
+for u in ['ubuntu', 'lighthouse', 'admin', 'root']:
+    # ubuntu -> LOGIN OK，其余全是 AuthenticationException
+```
+
+腾讯云的 Ubuntu 镜像都是这样，不是密码错了。
+
+#### 2. 装 JDK 21
+
+```bash
+sudo apt-get install -y openjdk-21-jre-headless   # 得到 openjdk 21.0.13
+```
+
+用的 `jre-headless` 不是 `jdk` —— 生产只跑不改编译，省 200MB。
+
+#### 3. H2 数据库文件被建成了 root 所有
+
+第一次手动试跑我用 `sudo bash -c 'java -jar ...'`，H2 在 `/opt/plantogether/data/`
+创建了 `plantogether.mv.db`，owner 是 **root**。后来交给 systemd（`User=ubuntu`）跑，
+数据库直接是只读的，注册账号报 500：
+
+```
+org.h2.jdbc.JdbcSQLNonTransientException: The database is read only; SQL statement:
+insert into users (created_at,display_name,email,password_hash,id) values (?,?,?,?,default) [90097-232]
+```
+
+修法：停服务 → 删掉那个 data 目录 → 用 `ubuntu` 重建 → 重启。
+
+**教训：手动试跑也要用最终跑服务的那个用户身份**，否则会产生 root 拥有的文件。
+更彻底的做法是试跑前就 `sudo -u ubuntu`。
+
+#### 4. `pkill -f app.jar` 把 ssh 会话自己杀了
+
+写完 systemd unit 后我想先干掉手动跑的 java 进程，用了
+`pkill -f 'java -jar /opt/plantogether/app.jar'`。结果 ssh 那条命令的命令行里**也含** `app.jar`
+字样，pkill 把自己的 ssh 会话一起干掉了 —— 表现是命令直接返回 `[exit: -1]`，什么都没输出，
+systemd unit 也没装上去（`ls /etc/systemd/system/plantogether.service` 不存在）。
+
+**教训：远程执行别用 `pkill -f`，改用 `systemctl restart`。**
+
+### 最终落地的配置
+
+`/etc/plantogether.env`（`chmod 600`，root 所有）：
+
+```
+PLANTOGETHER_JWT_SECRET=<64 字节 base64 随机串>
+PLANTOGETHER_AMAP_KEY=0b36a2ffd653fa37a04a70e2688e570b
+PLANTOGETHER_DB_PATH=/opt/plantogether/data/plantogether
+PORT=8080
+```
+
+`/etc/systemd/system/plantogether.service`：
+
+```ini
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/plantogether
+EnvironmentFile=/etc/plantogether.env
+Environment=SPRING_PROFILES_ACTIVE=prod
+ExecStart=/usr/bin/java -XX:MaxRAMPercentage=60 -Xss512k -jar /opt/plantogether/app.jar
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/opt/plantogether
+```
+
+`enabled` + `Restart=always` —— 开机会自启，进程挂了 5 秒后自己拉起来。
+
+### 验证
+
+| 项 | 结果 |
+|----|------|
+| `curl http://114.132.180.202:8080/api/health`（从本地电脑，走公网） | `{"status":"ok","service":"plantogether-backend","amap":"on"}` |
+| 延迟（连打三次） | 0.021s / 0.023s / 0.018s |
+| `GET /api/trips` 未登录 | 401 |
+| 注册账号 | 返回 token，userId=1 |
+| 高德 POI（服务器上的真 Key） | `q=楼外楼&city=杭州` 返回 2 条，评分 4.6 / 4.4 |
+| SSE 未登录 | 401（鉴权正常） |
+| `systemctl is-enabled plantogether` | `enabled` |
+| 内存占用 | java RSS **376 MB**，整机用了 1.2G / 3.6G |
+| `scripts/seed-demo.ps1 -Base http://114.132.180.202:8080` | 灌好演示数据，行程 id=1，邀请码 `53AB166C` |
+| 新 APK 装到模拟器 | 登录页显示 `http://114.132.180.202:8080/`，demo 账号登录成功，行程详情正常 |
+
+### 顺手改的脚本
+
+- `scripts/seed-demo.ps1` 加 `-Base` 参数（默认还是 `http://127.0.0.1:8080`），
+  这样能直接把演示数据灌到服务器上，不用手动 curl。
+- `scripts/build-for-team.ps1` 上一轮已经加了 `-Server`，这轮就是用它打的包：
+  `-Server http://114.132.180.202:8080` → `dist/app-debug.apk` md5 `2a6744b17c146e602d3a13cfed9186bc`。
+
+### 依赖变化
+
+无新增。服务器上只装了 `openjdk-21-jre-headless`。
+
+### 遗留
+
+- **没有 HTTPS**。走 `http://114.132.180.202:8080`，流量和 JWT 在公网都是明文。
+  要 HTTPS 就得域名 + 证书 + 备案，目前不做。
+- **H2 文件库**。几个人用没问题，并发写多了会锁。
+- **`ddl-auto: update`**。改字段名不会自动迁移，动 schema 前要先备份 `data/`。
+- **到期 2026-12-16**，忘了续费就停。
+- 服务器上还跑着 Caddy（占用 80 端口）和 Hermes agent 进程（约 228MB），
+  都不是我们的，没动它们。
+- 高德 Key 仍在对话中公开过，需要用户自行作废重发。

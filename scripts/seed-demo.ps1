@@ -1,7 +1,16 @@
 ﻿# 生成一份演示数据：一个组长 + 一个队友 + 一趟有地点/链接/投票/清单/评论的杭州行程
-# 用法：powershell -ExecutionPolicy Bypass -File scripts\seed-demo.ps1
+#
+# 用法：
+#   powershell -ExecutionPolicy Bypass -File scripts\seed-demo.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\seed-demo.ps1 -Base http://47.xx.xx.xx:8080
+#
+# 不给 -Base 就打本机（开发时用）；给服务器地址就往服务器上灌一份。
+param(
+    [string]$Base = "http://127.0.0.1:8080"
+)
+
 $ErrorActionPreference = "Stop"
-$Base = "http://127.0.0.1:8080"
+$Base = $Base.TrimEnd('/')
 
 $DemoEmail = "demo@plantogether.app"
 $DemoPassword = "password123"

@@ -7,6 +7,24 @@
 
 ---
 
+> **✅ 已经部署好了。** 这台实例已经在跑：
+>
+> | 项 | 值 |
+> |----|----|
+> | 服务器 | 腾讯云轻量 · 广州 · 2核4G/60GB（Ubuntu 24.04.4 LTS） |
+> | 公网地址 | `http://114.132.180.202:8080` |
+> | 登录用户 | `ubuntu`（**不是 root**，root 密码登不进去） |
+> | 程序位置 | `/opt/plantogether/app.jar` |
+> | 数据目录 | `/opt/plantogether/data/`（H2 文件库，备份就拷这个目录） |
+> | 配置 | `/etc/plantogether.env`（`chmod 600`，root 所有） |
+> | 服务 | `plantogether.service`（`enabled` + `Restart=always`） |
+> | 到期 | 2026-12-16 |
+>
+> 判活：`curl http://114.132.180.202:8080/api/health` → `{"status":"ok","service":"plantogether-backend","amap":"on"}`
+>
+> 下面的一到六节是**当时怎么做的**，留着给「换机器 / 重装 / 教别人」用。
+
+
 ## 一、先决定：放哪台机器
 
 | 方案 | 花钱 | 需要什么 | 适合 |
@@ -204,11 +222,51 @@ sudo systemctl stop plantogether
 **更新版本**
 
 ```bash
-scp plantogether-backend-0.0.1-SNAPSHOT.jar root@47.xx.xx.xx:/opt/plantogether/app.jar
-ssh root@47.xx.xx.xx "systemctl restart plantogether"
+scp plantogether-backend-0.0.1-SNAPSHOT.jar ubuntu@114.132.180.202:/opt/plantogether/app.jar.new
+ssh ubuntu@114.132.180.202 "sudo mv /opt/plantogether/app.jar.new /opt/plantogether/app.jar && sudo systemctl restart plantogether"
 ```
 
 数据库在 `/opt/plantogether/data/`，更新 jar 不会动它。
+
+### 这台机器的实际操作（复制即用）
+
+```bash
+# 连上去
+ssh ubuntu@114.132.180.202          # 密码见 /etc/plantogether.env 的保管人
+
+# 看服务活着没
+systemctl is-active plantogether
+
+# 最近 100 行日志，跟着看
+sudo journalctl -u plantogether -f
+
+# 重启
+sudo systemctl restart plantogether
+
+# 改配置（高德 Key、JWT 密钥、端口都在这）
+sudo nano /etc/plantogether.env
+sudo systemctl restart plantogether
+
+# 备份数据（停机拷，别在跑的时候拷）
+sudo systemctl stop plantogether
+sudo cp -a /opt/plantogether/data /home/ubuntu/backup-$(date +%F)
+sudo systemctl start plantogether
+
+# 更新 jar：本地打包 → 传上去 → 换掉 → 重启
+#   本地：gradlew -p backend bootJar
+#   然后：scp backend/build/libs/plantogether-backend-0.0.1-SNAPSHOT.jar ubuntu@114.132.180.202:/opt/plantogether/app.jar.new
+#   最后：ssh ubuntu@114.132.180.202 "sudo mv /opt/plantogether/app.jar.new /opt/plantogether/app.jar && sudo systemctl restart plantogether"
+```
+
+### 已踩过的坑（这台机器上真实发生过的）
+
+| 现象 | 原因 | 怎么解 |
+|------|------|--------|
+| `sudo ssh root@...` 提示 `Permission denied` | 腾讯云这台实例**不开放 root 密码登录**，只有 `ubuntu` 能密码登 | 用 `ubuntu` 登，再 `sudo` |
+| 注册账号返回 500，日志 `The database is read only` | 手动试跑时用 `sudo java` 起过一次，H2 数据库文件被创建成 **root 所有**，systemd 用 `ubuntu` 跑就写不进去 | `sudo rm -rf /opt/plantogether/data && sudo mkdir -p /opt/plantogether/data && sudo chown -R ubuntu:ubuntu /opt/plantogether && sudo systemctl restart plantogether` |
+| 从外网 `curl` 超时 | 云控制台防火墙没放行 8080 | 控制台 → 防火墙 → 加 TCP 8080 规则 |
+| `pkill -f app.jar` 会把 ssh 会话自己杀掉 | `-f` 匹配整条命令行，ssh 那条命令里也含 `app.jar` 字样 | 用 `systemctl restart`，别用 pkill |
+
 
 **备份数据库**（H2 支持在线备份，直接拷文件要在停机时做）
 
