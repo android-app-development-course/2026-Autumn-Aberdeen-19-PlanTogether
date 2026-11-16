@@ -1100,3 +1100,103 @@ raw（屏幕坐标）
 - 图钉只显示编号，不显示名字（缩到街道级时名字会互相压）
 - 没做「按天筛选图钉」（4 个地点还好，20 个地点的行程会想看「只看 D2」）
 - 地图当前视野不会持久化，退出再进回到「装下所有地点」的初始视野
+
+## 2026-11-16 · 第十六轮：打一个「组员装完就能用」的包
+
+### 起因
+
+上一轮解释完「APK 能下载但体验和你不一样」之后，用户选了方案 B：
+
+> 「b做法怎么样？暂时不想花钱搞服务器，但是我也想他们有一样的使用体验」
+
+穷举下来只有三条路：A 组员手动填地址（每次换网络都要教一遍）、B 把地址烧进 APK、
+C 部署到服务器（要花钱）。B 是唯一能做到「装完打开就能用」又不花钱的。
+
+### 为什么不是简单地改 `DEFAULT_BASE_URL`
+
+最粗暴的做法是把 `ApiClient.DEFAULT_BASE_URL` 改成 `http://10.252.149.89:8080/`。没这么做是因为：
+
+- `10.252.149.89` 是 DHCP 分配的校园网地址，**换网络就变**，改一次要重打包、重发一次
+- 组员可能和用户不在同一个网络（有人在家、有人用流量），一个地址兜不住
+- 调试时（模拟器 + `adb reverse`）反而需要 `127.0.0.1`，写死就把自己堵死了
+
+### 做成了什么
+
+**打包期**（`android/app/build.gradle.kts`）
+
+- `versionCode` 1 → **15**、`versionName` `"1.0"` → **`"0.15"`**（十五轮迭代一直没动过版本号）
+- `buildFeatures` 加 `buildConfig = true`（不加的话 `BuildConfig` 类根本不生成）
+- 新增 `buildConfigField("String", "BAKED_BASE_URL", ...)`，值来自
+  `-Pplantogether.defaultBaseUrl=http://a:8080,http://b:8080`，**支持逗号分隔多候选**
+
+**运行期**（`data/ApiClient.kt`）
+
+```kotlin
+val bakedBaseUrls: List<String> = BuildConfig.BAKED_BASE_URL
+    .split(',').mapNotNull { normalizeBaseUrl(it) }.distinct()
+
+val initialBaseUrl: String get() = bakedBaseUrls.firstOrNull() ?: DEFAULT_BASE_URL
+val hasBakedBaseUrl: Boolean get() = bakedBaseUrls.isNotEmpty()
+
+suspend fun probeBaseUrl(): String? {
+    val candidates = (bakedBaseUrls + DEFAULT_BASE_URL).distinct()
+    for (candidate in candidates.take(4)) {
+        val ok = withTimeoutOrNull(1_800) {
+            runCatching { buildApi(candidate).health() }.isSuccess
+        } ?: false
+        if (ok) return candidate
+    }
+    return null
+}
+```
+
+`baseUrl` / `api` 的初值都从 `initialBaseUrl` 来（不再是硬编码的 `DEFAULT_BASE_URL`）。
+
+**启动链**（`ui/MainViewModel.restoreSession()`）优先级从高到低：
+
+1. 用户在「服务器设置」里存过的地址
+2. 烧进去的候选地址，逐个探活，谁先答话用谁
+3. 都不通 → 保持第一个候选（让错误信息指向真正试过的地址，而不是静默换成同样连不上的 `127.0.0.1`）
+
+探活有 `1_800ms` 超时、最多试 4 个，最坏情况启动多等 7 秒；实际同 WiFi 下是毫秒级。
+
+**「恢复默认」的行为改了**：以前回到写死的 `127.0.0.1`，现在回到 `ApiClient.initialBaseUrl`
+（烧过地址的包就回到那个地址），语义从「回到开发机」变成「回到出厂设置」。
+
+**设置弹窗**（`ui/ServerSettingsDialog.kt`）：装的是带地址的包时，多显示一行灰字
+「这个包装机时自带服务器地址（…、…），打开时会自动挑一个通的。连不上说明对方电脑没开或换了网络。」
+普通调试包不显示这行。
+
+**打包脚本**（新增 `scripts/build-for-team.ps1`）
+
+四步：① 找本机 IPv4（跳过 VMware 虚拟网卡，**把 Radmin VPN 这类 VPN 地址排到后面**，
+让「同一 WiFi」那个地址成为第一候选）② 逐个探活 `/api/health`，只留通的 ③ 传给 gradle
+④ 复制到 `dist/` 并打印地址清单。
+
+只写地址排序这一段的原因：第一次跑的时候 Radmin 的 `26.161.98.176` 被排在前面，
+组员如果只是同一 WiFi，第一个候选会白等 1.8 秒超时。排序后正确了。
+
+### 验证
+
+| 场景 | 结果 |
+|------|------|
+| 模拟器装带地址的包、**不执行** `adb reverse` | 登录页底部显示 `http://10.252.149.89:8080/`，登录成功，行程列表正常 |
+| 设置弹窗 | 显示「这个包装机时自带服务器地址（…、…）」+「当前生效：http://10.252.149.89:8080/」 |
+| 第一个候选指向死地址 `10.255.255.1` | 自动回落到第二个 `10.252.149.89`，登录页显示的也是后者 |
+| `BuildConfig.java` 生成物 | `BAKED_BASE_URL = "http://10.252.149.89:8080,http://26.161.98.176:8080"` |
+| APK dex 抽检 | `BAKED_BASE_URL`、两个 IP 都能在 `classes3.dex` / `classes5.dex` 找到 |
+
+顺带确认：本机三个防火墙 profile 全是 `State OFF`，不需要额外放行 8080；
+`Get-NetTCPConnection -LocalPort 8080` 的 `LocalAddress` 是 `::`（监听所有网卡，不是只监听回环）。
+
+### 依赖变化
+
+无新增。
+
+### 遗留
+
+- **地址是编译期烧进去的**：用户换网络 / IP 变了就必须重跑 `build-for-team.ps1` 重发。
+  想彻底解决要么部署服务器（方案 C），要么让 App 支持「扫描局域网找后端」（更复杂，收益不大）。
+- 探活最多试 4 个候选、每个 1.8 秒，网络很差时启动会慢几秒。
+- 还没解决「组员的电脑和用户不在同一网络、也没装 Radmin」的情况 —— 那种只能填地址或走服务器。
+- 高德 Key 仍在对话中公开过，需要用户自行作废重发。

@@ -104,7 +104,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             // 先把保存过的后端地址装上，否则所有请求都会打到默认地址
             val savedBaseUrl = runCatching { settingsStore.readBaseUrl() }.getOrNull()
-            if (savedBaseUrl != null) ApiClient.setBaseUrl(savedBaseUrl)
+            if (savedBaseUrl != null) {
+                ApiClient.setBaseUrl(savedBaseUrl)
+            } else if (ApiClient.hasBakedBaseUrl) {
+                // 装的是带地址的包：挨个试烧进去的候选地址（同一 WiFi / Radmin VPN），
+                // 谁先答话用谁。一个都不通就保持第一个候选，让错误信息指向真正试过的地址，
+                // 而不是静默换成同样连不上的 127.0.0.1。
+                val reachable = ApiClient.probeBaseUrl()
+                if (reachable != null) ApiClient.setBaseUrl(reachable)
+            }
             _serverAddress.value = ApiClient.baseUrl
 
             val stored = runCatching { tokenStore.read() }.getOrNull()
@@ -291,9 +299,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 忘了自己改过什么的时候，一键回到 http://127.0.0.1:8080/（配 adb reverse 时用）。 */
+    /** 忘了自己改过什么的时候，一键回到出厂地址（打包时烧进去的那个；没有就是 127.0.0.1）。 */
     fun resetServerAddress() {
-        ApiClient.setBaseUrl(ApiClient.DEFAULT_BASE_URL)
+        ApiClient.setBaseUrl(ApiClient.initialBaseUrl)
         _serverAddress.value = ApiClient.baseUrl
         _serverCheck.value = ServerCheck.Idle
         viewModelScope.launch { runCatching { settingsStore.clearBaseUrl() } }

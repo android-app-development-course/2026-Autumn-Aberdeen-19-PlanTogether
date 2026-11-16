@@ -11,8 +11,18 @@ android {
         applicationId = "com.plantogether.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 15
+        versionName = "0.15"
+
+        // 打「装完就能用」的包时，把后端地址烧进 APK（可以用逗号隔开写多个候选）：
+        //   gradle assembleDebug \
+        //     -Pplantogether.defaultBaseUrl=http://10.252.149.89:8080,http://26.161.98.176:8080
+        // 不传就留空，运行时只用 http://127.0.0.1:8080/（配 adb reverse 的调试场景）。
+        // App 启动时会挨个试，谁先答话用谁；用户在「服务器设置」里改过的地址优先级最高。
+        val bakedBaseUrl = (project.findProperty("plantogether.defaultBaseUrl") as String?)
+            ?.trim()
+            .orEmpty()
+        buildConfigField("String", "BAKED_BASE_URL", "\"$bakedBaseUrl\"")
     }
 
     buildTypes {
@@ -32,6 +42,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true   // 为了让 BAKED_BASE_URL 能烧进 APK
     }
 }
 

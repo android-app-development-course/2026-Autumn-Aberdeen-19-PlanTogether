@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.plantogether.app.data.ApiClient
 
 /**
  * 服务器地址设置。
@@ -64,6 +65,15 @@ fun ServerSettingsDialog(
                         "如果是手机上调试、电脑上跑后端，先执行 adb reverse tcp:8080 tcp:8080，再用默认的 127.0.0.1。",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (ApiClient.hasBakedBaseUrl) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "这个包装机时自带服务器地址（${ApiClient.bakedBaseUrls.joinToString("、")}），" +
+                            "打开时会自动挑一个通的。连不上说明对方电脑没开或换了网络。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
 
                 OutlinedTextField(

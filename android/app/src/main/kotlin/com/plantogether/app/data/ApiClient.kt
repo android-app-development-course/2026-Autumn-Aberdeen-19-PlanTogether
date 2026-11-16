@@ -1,6 +1,8 @@
 package com.plantogether.app.data
 
 import com.google.gson.Gson
+import com.plantogether.app.BuildConfig
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -17,8 +19,41 @@ object ApiClient {
      */
     const val DEFAULT_BASE_URL = "http://127.0.0.1:8080/"
 
+    /**
+     * 打包时烧进 APK 的候选地址，来自
+     * `-Pplantogether.defaultBaseUrl=http://10.252.149.89:8080,http://26.161.98.176:8080`。
+     * 没传就是空 —— 那种包等同于老的调试包（只会连 127.0.0.1）。
+     */
+    val bakedBaseUrls: List<String> = BuildConfig.BAKED_BASE_URL
+        .split(',')
+        .mapNotNull { normalizeBaseUrl(it) }
+        .distinct()
+
+    /** 启动时的第一候选：烧进去的第一个地址优先，没有就回落到本机转发地址。 */
+    val initialBaseUrl: String
+        get() = bakedBaseUrls.firstOrNull() ?: DEFAULT_BASE_URL
+
+    /** 这个包装机后是不是自带一个「别人的后端」（用于启动探活和提示文案）。 */
+    val hasBakedBaseUrl: Boolean
+        get() = bakedBaseUrls.isNotEmpty()
+
+    /**
+     * 挨个试候选地址，返回第一个 `/api/health` 答话的。
+     * 探测本身要快：每个地址 1.8 秒，最多试 3 个，别让启动画面干等。
+     */
+    suspend fun probeBaseUrl(): String? {
+        val candidates = (bakedBaseUrls + DEFAULT_BASE_URL).distinct()
+        for (candidate in candidates.take(4)) {
+            val ok = withTimeoutOrNull(1_800) {
+                runCatching { buildApi(candidate).health() }.isSuccess
+            } ?: false
+            if (ok) return candidate
+        }
+        return null
+    }
+
     @Volatile
-    var baseUrl: String = DEFAULT_BASE_URL
+    var baseUrl: String = initialBaseUrl
         private set
 
     @Volatile
@@ -43,7 +78,7 @@ object ApiClient {
         .build()
 
     @Volatile
-    var api: ApiService = buildApi(DEFAULT_BASE_URL)
+    var api: ApiService = buildApi(initialBaseUrl)
         private set
 
     /**
