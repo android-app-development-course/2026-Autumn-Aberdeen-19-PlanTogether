@@ -1,0 +1,8 @@
+# 别把构建产物和本地数据塞进镜像上下文 —— 这俩加起来 130MB 以上
+build/
+.gradle/
+.kotlin/
+data/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+local.properties

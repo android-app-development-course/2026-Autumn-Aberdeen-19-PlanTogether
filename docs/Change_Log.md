@@ -1200,3 +1200,132 @@ suspend fun probeBaseUrl(): String? {
 - 探活最多试 4 个候选、每个 1.8 秒，网络很差时启动会慢几秒。
 - 还没解决「组员的电脑和用户不在同一网络、也没装 Radmin」的情况 —— 那种只能填地址或走服务器。
 - 高德 Key 仍在对话中公开过，需要用户自行作废重发。
+
+---
+
+## 2026-11-16 · 第十七轮：部署到一台一直开着的服务器
+
+### 起因
+
+第十六轮把后端地址烧进了 APK（方案 B），组员装完就能用 —— 但有两个躲不开的毛病：
+
+1. **地址是 DHCP 分配的**。用户换网络、路由器重新分配 IP，包就废了，得重新打包重新发。
+2. **依赖用户电脑开机**。用户合上电脑、断网、休眠，组员全都用不了。
+
+用户的原话是「b做法怎么样？暂时不想花钱搞服务器，但是我也想他们有一样的使用体验」，
+看到这两个问题后改主意：**「还是方案c吧」**。
+
+这一轮不写功能，只做「让它能长期跑在别人的机器上」该有的东西。
+
+### 做了什么
+
+#### 1. 生产配置（`application-prod.yml`，新文件）
+
+开发用的 `application.yml` 一个字没动 —— 它带着便利的默认值（H2 文件库、明文 JWT 占位串），
+留着是对的。生产走 `--spring.profiles.active=prod`，覆盖成：
+
+| 项 | 生产值 | 为什么 |
+|----|--------|--------|
+| `server.port` | `${PORT:8080}` | 云平台普遍用 `PORT` 环境变量指定端口 |
+| `server.shutdown` | `graceful` | 收到 SIGTERM 先处理完手上的请求再退，systemd 重启时不掐断正在写的请求 |
+| `spring.datasource.url` | `jdbc:h2:file:${PLANTOGETHER_DB_PATH:./data/plantogether}` | 数据目录可指定，方便挂载卷/备份 |
+| `app.jwt.secret` | `${PLANTOGETHER_JWT_SECRET:}` | **默认空**，强制从环境变量注入 |
+| `spring.jpa.properties.hibernate.format_sql` | 不开 | 生产日志别刷屏 |
+
+#### 2. 启动前拒绝不安全的配置（`ProductionConfigCheck.kt`，新文件）
+
+生产模式下 JWT 密钥用开发那串占位串 = 任何人都能伪造别人的登录态。所以加了启动前检查：
+
+```kotlin
+object ProductionConfigCheck {
+    fun verifyOrFail(profile: String? = System.getenv("SPRING_PROFILES_ACTIVE"),
+                     secret: String? = System.getenv("PLANTOGETHER_JWT_SECRET")) {
+        val isProd = profile.orEmpty().split(',').any { it.trim().equals("prod", ignoreCase = true) }
+        if (!isProd) return
+        // 空 / 占位串 / 短于 32 字节 -> 抛 IllegalStateException，进程起不来
+    }
+}
+```
+
+**这里踩了个坑，值得记下来**：第一版做成 `@Component` + `@PostConstruct`，
+结果 `JwtService` 的构造函数先执行，`Keys.hmacShaKeyFor(空串)` 直接抛
+`io.jsonwebtoken.security.WeakKeyException: The specified key byte array is 0 bits...`，
+用户看到的是一大段 jjwt 堆栈，根本不知道是自己没配密钥。
+
+改成在 `main()` 里、`runApplication` **之前**调用：
+
+```kotlin
+fun main(args: Array<String>) {
+    // 生产模式下先校验密钥，再启动 Spring —— 顺序反了就只会看到 jjwt 的一堆堆栈
+    ProductionConfigCheck.verifyOrFail()
+    runApplication<PlanTogetherApplication>(*args)
+}
+```
+
+三种错误配置的实测输出：
+
+| 情况 | 输出 |
+|------|------|
+| 不设 `PLANTOGETHER_JWT_SECRET` | `启动被拒绝：生产模式必须设置 PLANTOGETHER_JWT_SECRET 环境变量。` + 生成命令 |
+| 还是开发占位串 | `启动被拒绝：PLANTOGETHER_JWT_SECRET 还是开发用的占位串，换成一个真随机值。` |
+| 太短（`short`） | `启动被拒绝：PLANTOGETHER_JWT_SECRET 太短了（当前 5 字节，至少要 32 字节 / 256 位）。` |
+| 正常（64 字节） | `生产模式配置检查通过（JWT 密钥 64 字节）` + `Tomcat started on port 18081` |
+
+#### 3. Dockerfile（可选，但写了）
+
+多阶段构建：`eclipse-temurin:21-jdk` 编译 → `eclipse-temurin:21-jre` 运行。
+
+- 先只 `COPY gradle gradlew settings.gradle.kts build.gradle.kts gradle.properties` 再跑
+  `./gradlew --no-daemon --version`，让依赖层进缓存 —— 改源码不用重新下依赖
+- 运行阶段建非 root 用户 `app`
+- `HEALTHCHECK` 打 `/api/health`，容器平台能据此判活
+- `ENTRYPOINT` 带 `-XX:MaxRAMPercentage=75`，容器里别按宿主机内存算堆
+
+#### 4. 部署手册（`docs/Deployment.md`，新文件）
+
+11 节，从「买哪台机器」写到「上线前必改三件事」。几个要点：
+
+- **国内服务器用「IP + 端口」访问不需要备案**（备案只管域名 + 80/443），开机就能用
+- systemd unit 带 `Restart=always`，进程挂了自动拉起来
+- 两层放行缺一不可：云控制台安全组 + 机器上的 `ufw`，排查顺序写在手册里
+- 停机备份只需要拷 `data/` 目录（H2 文件库）
+
+#### 5. 打包脚本支持指定服务器（`build-for-team.ps1 -Server`）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-for-team.ps1 -Server http://47.xx.xx.xx:8080
+```
+
+给了 `-Server` 就跳过本机 IP 探测，只探一次指定的 `/api/health`；**连不上直接报错中止**，
+不让你发一个装了就废的包。
+
+### 验证
+
+| 场景 | 结果 |
+|------|------|
+| `compileKotlin` / `bootJar` | BUILD SUCCESSFUL |
+| 生产模式 + 无密钥 | 拒绝启动，中文提示带生成命令 |
+| 生产模式 + 占位串 | 拒绝启动 |
+| 生产模式 + 5 字节密钥 | 拒绝启动，提示当前长度 |
+| 生产模式 + 64 字节密钥，`PORT=18081` | 正常启动，`/api/health` 返回 `{"status":"ok",...,"amap":"on"}` |
+| 生产模式下访问 `/api/poi/regeo`（未登录） | 401（鉴权正常） |
+| `build-for-team.ps1 -Server <通的地址>` | 探活 OK → BUILD SUCCESSFUL → `dist/app-debug.apk` md5 `63252a1eaaafd9e29a5eb34f01ff55d9` |
+| `build-for-team.ps1 -Server http://10.255.255.1:8080` | 正确报「连不上 …。先确认服务器上的服务起来了、安全组放行了 8080。」并中止 |
+| `build-for-team.ps1`（不带 -Server，老路径） | 仍正常，仍打印「同一 WiFi / Radmin / 手动填」那段提醒 |
+
+`openssl` 在本机不存在，生成密钥用：
+`python -c "import base64,os;print(base64.b64encode(os.urandom(48)).decode())"`
+
+### 依赖变化
+
+无新增。Dockerfile 用的是公开镜像，不影响 Gradle 构建。
+
+### 遗留
+
+- **服务器还没买**。这一轮只把「部署需要的东西」做齐了，实际上线还需要用户去开一台机器。
+- H2 文件库在并发写多的时候会锁，几个人用没事，真做产品要换 PostgreSQL。
+- `ddl-auto: update` 在生产的风险已经写进手册（改了字段名不会帮你迁移），目前靠 H2 的话
+  建议在改 schema 前先备份 `data/`。
+- 没有 HTTPS。走 `http://IP:8080` 意味着流量在公网上是明文（JWT 也一样）。
+  要好就得买域名 + 证书，那就绕回备案了。
+- 高德 Key 仍在对话中公开过，需要用户自行作废重发。

@@ -14,7 +14,8 @@ D:\PlanTogether\
 ├── PlanTogether_English_Business_Plan.md  ← 商业计划书（原始需求）
 ├── G19 Business Plan.pptx     ← 小组汇报 PPT
 ├── docs\
-│   └── Change_Log.md                   ← 迭代记录（每次改了什么）
+│   ├── Change_Log.md                   ← 迭代记录（每次改了什么）
+│   └── Deployment.md                   ← 部署到服务器的完整手册（上线就走这份）
 ├── scripts\
 │   ├── api-smoke.ps1          ← 后端接口冒烟测试（113 项断言）
 │   ├── seed-demo.ps1          ← 生成一份可用的演示数据
@@ -536,15 +537,30 @@ GET    /api/poi/lookup?q=佛山祖庙&city=佛山
 
 先想清楚对方要做什么，再选发送方式。
 
-### 方式零：装完就能用（推荐，不用买东西不用服务器）
+### 方式零：装完就能用（推荐）
 
-跑一条命令，脚本会自己找出你电脑当前能用的地址、探活、把它烧进 APK：
+先做一件事：**把后端部署到一台一直开着的服务器上**。做完之后，组员拿到的 APK 永远不用再换地址，
+你关机、换网络、断网都不影响他们。
+
+完整步骤见 [docs/Deployment.md](docs/Deployment.md)（一台 Ubuntu 轻量云服务器，学生机 ¥38–99/年，
+用「IP + 8080 端口」访问**不需要备案**）。
+
+部署好之后，打包装 APK：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-for-team.ps1 -Server http://47.xx.xx.xx:8080
+```
+
+脚本会先探一次 `/api/health`（连不上就明确报错，不会让你发一个装了就废的包），
+然后把这个地址烧进 APK，产出 `dist\app-debug.apk`。发到 Release，组员下载安装即可。
+
+**如果暂时还没部署**，去掉 `-Server` 也能用 —— 脚本会自己找出你电脑当前能用的地址：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-for-team.ps1
 ```
 
-它做四件事：
+它会做四件事：
 
 1. 列出本机所有 IPv4（会跳过 VMware 虚拟网卡，并把 Radmin VPN 这类 VPN 地址**排在后面**，
    让「同一 WiFi」的那个地址成为第一候选，组员不用先等一次超时）
@@ -552,14 +568,12 @@ powershell -ExecutionPolicy Bypass -File scripts\build-for-team.ps1
 3. 用 `-Pplantogether.defaultBaseUrl=http://a:8080,http://b:8080` 编出一个**自带地址**的 APK
 4. 复制到 `dist\app-debug.apk`，并打印这段地址，方便你直接粘给组员
 
-组员拿到这个 APK，装完打开就是登录页 —— 底部已经写着你的地址，不用教他填任何东西。
-
 **兜底逻辑**：APK 里可以带多个候选地址。启动时依次探活（每个 1.8 秒，最多试 4 个），
 谁先答话用谁。所以「同一 WiFi 走内网地址、不在同一网络走 Radmin VPN 地址」这一个包能兼顾两种人。
 
-**什么时候要重跑**：你换了网络、路由器重新分配了 IP、或者换了电脑。
-DHCP 地址是会变的，变了就得重打一次包、重新发。App 连不上时会自己去试下一个候选，
-但**候选列表本身是编译期烧进去的**，改不了。
+**没部署的时候要注意**：你换了网络、路由器重新分配了 IP、或者换了电脑，
+DHCP 地址就会变，得重打一次包、重新发。App 连不上时会自己去试下一个候选，
+但**候选列表本身是编译期烧进去的**，改不了。这也是为什么要走服务器。
 
 ### 方式一：让他们自己跑起来（要一起开发时用）
 
@@ -606,8 +620,10 @@ DHCP 地址是会变的，变了就得重打一次包、重新发。App 连不�
 三条容易被误会的点：
 
 1. **点「Code → Download ZIP」拿到的是源码，不是安装包**，解压出来是 `android/` 和 `backend/` 两个目录，装不了。
-2. **就算装了 APK，也要连后端才有数据**。两种包的区别：
-   - **烧过地址的包**（`scripts\build-for-team.ps1` 打的）：装完直接能用，只要你的电脑开着、
+2. **就算装了 APK，也要连后端才有数据**。三种包的区别：
+   - **连服务器的包**（`build-for-team.ps1 -Server http://47.x.x.x:8080` 打的）：装完直接能用，
+     任何时候都行，跟你电脑无关
+   - **连你本机的包**（`build-for-team.ps1` 不带 `-Server`）：装完能用，但要求你电脑开着、
      后端在跑、并且他和你在同一个网络
    - **普通调试包**：默认地址是 `127.0.0.1:8080`，在组员手机上指向他自己，
      必须在登录页「服务器设置」里改成你的局域网 IP（见「方式二」）

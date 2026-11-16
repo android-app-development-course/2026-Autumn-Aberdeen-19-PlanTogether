@@ -1,0 +1,41 @@
+server:
+  # 大多数云平台会通过 PORT 环境变量指定端口；自己买 VPS 时不设就是 8080。
+  port: ${PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: plantogether-backend
+  datasource:
+    # 容器里把 ./data 挂成卷，数据库就跟着卷走，重启容器不会丢数据。
+    url: jdbc:h2:file:${PLANTOGETHER_DB_PATH:./data/plantogether};MODE=PostgreSQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      # 这个项目从第一轮就靠 update 自动建表，没有 Flyway 迁移脚本。
+      # 上线初期继续用 update；等真的要保证「升版本不炸库」时再引 Flyway。
+      ddl-auto: update
+    open-in-view: false
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+app:
+  jwt:
+    # 必须由环境变量传入，否则拒绝启动（见启动时的校验）。
+    # 生成一个：openssl rand -base64 48
+    secret: ${PLANTOGETHER_JWT_SECRET:}
+    expiration-ms: 86400000  # 24 小时
+
+  amap:
+    key: ${PLANTOGETHER_AMAP_KEY:}
+    endpoint: ${PLANTOGETHER_AMAP_ENDPOINT:https://restapi.amap.com/v5/place/text}
+    regeo-endpoint: ${PLANTOGETHER_AMAP_REGEO_ENDPOINT:https://restapi.amap.com/v3/geocode/regeo}
+    geo-endpoint: ${PLANTOGETHER_AMAP_GEO_ENDPOINT:https://restapi.amap.com/v3/geocode/geo}
+
+logging:
+  level:
+    root: INFO
+    # 生产环境别把每个请求的 SQL 都打出来
+    org.hibernate.SQL: WARN
