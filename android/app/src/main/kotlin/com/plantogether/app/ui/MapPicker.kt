@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -145,7 +147,11 @@ fun MapPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            modifier = Modifier.fillMaxSize().padding(12.dp),
+            // Dialog 不经过 Scaffold，默认内容会伸到状态栏下面被切掉，这里手动让开系统栏
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(12.dp),
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp,
         ) {
@@ -164,6 +170,9 @@ fun MapPickerDialog(
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(horizontal = 12.dp)
+                        // Canvas 不像 View 那样默认裁剪：瓦片 dstOffset 可能是负数，
+                        // 不裁的话会画到上面的标题上（看起来像标题被覆盖/切掉）
+                        .clipToBounds()
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Canvas(
@@ -173,9 +182,15 @@ fun MapPickerDialog(
                             .pointerInput(zoom) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
-                                    // 手指往右拖 = 地图往右滚 = 中心点往左移
-                                    centerLng = lngOf(centerX - dragAmount.x).coerceIn(-180.0, 180.0)
-                                    centerLat = latOf(centerY - dragAmount.y).coerceIn(-85.0, 85.0)
+                                    // 手指往右拖 = 地图往右滚 = 中心点往左移。
+                                    // 注意：这里必须从 state 现读中心点，不能用在 composition 里算好的
+                                    // centerX / centerY —— pointerInput 的 key 只有 zoom，闭包捕获的
+                                    // centerX 会一直是拖动开始那一帧的旧值，于是每帧都拿同一个旧基准
+                                    // 减掉一小段位移，地图只会在原地抖一下（表现为「拖不动」）。
+                                    val liveX = worldX(centerLng)
+                                    val liveY = worldY(centerLat)
+                                    centerLng = lngOf(liveX - dragAmount.x).coerceIn(-180.0, 180.0)
+                                    centerLat = latOf(liveY - dragAmount.y).coerceIn(-85.0, 85.0)
                                 }
                             },
                     ) {

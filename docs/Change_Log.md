@@ -774,7 +774,9 @@ fun handleMethodNotSupported(ex: HttpRequestMethodNotSupportedException) = ... 4
 - 模拟器走查（`D:\PlanTogether\.tools\shots\`）：
   - `p2-editor.png`：地点编辑器里出现「在地图上选点 ›」
   - `p3-picker.png` / `p6-picker-final.png`：地图打开，准星落在西湖断桥，能看到街道和地名标注
-  - 拖动：经度从 `120.14890` 变到 `120.14948`（坐标实时跟着变）
+  - 拖动：经度从 `120.14890` 变到 `120.14948` —— **当时我把这个当成正常了，其实这正是
+    下面第十二轮修的那个 bug 的症状：`adb swipe` 只有一帧，而每帧都拿旧基准重算，
+    所以只挪了 14 像素**
   - 缩放：连点两次「＋」，视野收紧到能看清「断桥残雪」「平湖秋月」
   - 回填：选点后纬度/经度变成 `30.25893 / 120.14932`，同时地图链接被清空
   - 保存后 `GET /api/trips/3/places` 拿到新坐标，`mapLink` 是后端按新坐标重新生成的
@@ -793,3 +795,82 @@ fun handleMethodNotSupported(ex: HttpRequestMethodNotSupportedException) = ... 4
   接了高德 POI 之后可以把搜索结果显示在地图上，但这轮没做
 - 断网时只有空白底图，坐标仍可拖取（这个行为是对的，只是没人会想在没有图的情况下选点）
 - 瓦片没有做「预取相邻级别」，放大时会有短暂的空白块
+
+---
+
+## 2026-11-16 · 第十二轮：修「地图选点拖不动」
+
+### 起因
+
+第十一轮交付后，实测反馈：**「我点开地图选点无法拖动中心点选择其他地方」**。
+
+### 根因
+
+`android/app/src/main/kotlin/com/plantogether/app/ui/MapPicker.kt` 的拖动处理器长这样：
+
+```kotlin
+.pointerInput(zoom) {
+    detectDragGestures { change, dragAmount ->
+        change.consume()
+        centerLng = lngOf(centerX - dragAmount.x).coerceIn(-180.0, 180.0)
+        centerLat = latOf(centerY - dragAmount.y).coerceIn(-85.0, 85.0)
+    }
+}
+```
+
+`centerX` / `centerY` 是在 composition 里算出来的普通 `val`（`worldX(centerLng)` / `worldY(centerLat)`）。
+而 `pointerInput` 的 key 只有 `zoom` —— 拖动过程中 `zoom` 不变，这个块**不会重建**，
+闭包就一直握着「拖动开始那一帧」的旧中心点。
+
+于是每一帧的计算变成「旧中心点 − 这一帧的位移」，而不是「当前中心点 − 这一帧的位移」：
+位移不累积，永远回到原点附近抖一下。表现出来就是「点下去好像动了一点，然后就卡住了」。
+
+回看第十一轮的走查数据：`adb shell input swipe` 只产生极少量移动事件，
+经度只变了 `0.0006°`（zoom 15 下约 14 像素）—— 那正好是最后一帧的量，
+当时被我当成「拖动生效」记录下来了，实际是 bug 的第一个证据。
+
+### 改了什么
+
+`MapPicker.kt` 里改成从 state 现读中心点：
+
+```kotlin
+.pointerInput(zoom) {
+    detectDragGestures { change, dragAmount ->
+        change.consume()
+        // 必须从 state 现读中心点，不能用在 composition 里算好的 centerX / centerY
+        val liveX = worldX(centerLng)
+        val liveY = worldY(centerLat)
+        centerLng = lngOf(liveX - dragAmount.x).coerceIn(-180.0, 180.0)
+        centerLat = latOf(liveY - dragAmount.y).coerceIn(-85.0, 85.0)
+    }
+}
+```
+
+等价写法还有 `rememberUpdatedState(centerLng)`，但现读 state 更直白，少一层间接。
+
+### 顺手修的两个显示问题
+
+1. **地图画到标题上**：`Canvas` 不像 View 那样默认裁剪，首行瓦片的 `dstOffset.y` 是负数，
+   会一路画到上方的标题和说明文字上，看起来像「标题被切掉了」。
+   给地图 `Box` 加了 `.clipToBounds()`。
+2. **Dialog 顶到状态栏下面**：`Dialog` 不经过 `Scaffold`，默认不会让开系统栏。
+   给 `Surface` 加了 `.systemBarsPadding()`。
+
+### 验证
+
+- 拖动：起点 `34.00000 / 108.00000` → 一次 300px 拖动后 `11.93843 / 132.16558`
+  （zoom 4 下 300px ≈ 26°，与投影计算相符），可以连续拖、位移正常累积
+- 精确落点：拖到 `31.56585 / 118.93186`，截图确认准星落在长江下游、能看到南京/无锡/杭州等地名
+- 缩放：连点「＋」到城市级别，瓦片正常加载（缓存目录 `cache/map_tiles/` 累计 413 张瓦片）
+- 回填：点「用这个位置」后，编辑器里纬度变成 `31.56585`、经度变成 `118.93186`，地图链接清空
+- 编译：`assembleDebug` BUILD SUCCESSFUL，APK 20,628,341 字节
+
+### 依赖变化
+
+**无新增依赖。**
+
+### 遗留
+
+- 这次只修了 `MapPicker.kt`。全项目另外只有 `ReorderablePlaceList.kt` 用了 `pointerInput`，
+  它用的是 `dragOffset += amount.y` 累加，没有同样的问题（已核对）
+- 拖动时地图没有惯性/回弹，松手就停 —— 简单但够用
