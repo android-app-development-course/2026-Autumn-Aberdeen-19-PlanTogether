@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,12 +36,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -118,13 +115,18 @@ fun TripDetailScreen(
     }
     val unseenTabs = remember(unseen) { unseen.mapNotNull { tabIndexForKind(it.kind) }.toSet() }
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // -1 = 行程主页（品牌封面 + 快捷入口大卡片）；0..6 = 进入对应功能
+    var activeModule by rememberSaveable { mutableIntStateOf(-1) }
     var showMembers by remember { mutableStateOf(false) }
     var showEditTrip by remember { mutableStateOf(false) }
     var confirmDeleteTrip by remember { mutableStateOf(false) }
     var confirmLeaveTrip by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var exportText by remember { mutableStateOf<String?>(null) }
+
+    // 系统返回键：在功能页里先回行程主页，而不是直接退出整趟行程
+    BackHandler(enabled = activeModule >= 0) { activeModule = -1 }
+    val currentModule = tripTabs.getOrNull(activeModule)
 
     // 页面可见时开 SSE + 兜底轮询，切到后台就停
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { detailVm.startAutoRefresh() }
@@ -162,60 +164,67 @@ fun TripDetailScreen(
                 ),
                 title = {
                     Text(
-                        trip?.title ?: "行程详情",
+                        currentModule ?: (trip?.title ?: "行程详情"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
                 navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text("‹ 返回", style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = {
+                        if (currentModule != null) activeModule = -1 else onBack()
+                    }) {
+                        Text(
+                            if (currentModule != null) "‹ 总览" else "‹ 返回",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
                     }
                 },
                 actions = {
-                    TextButton(onClick = { showMembers = true }) { Text("成员") }
-                    Box {
-                        TextButton(onClick = { menuOpen = true }) { Text("更多") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (trip?.isOwner == true) {
+                    if (currentModule == null) {
+                        TextButton(onClick = { showMembers = true }) { Text("成员") }
+                        Box {
+                            TextButton(onClick = { menuOpen = true }) { Text("更多") }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                if (trip?.isOwner == true) {
+                                    DropdownMenuItem(
+                                        text = { Text("编辑行程信息") },
+                                        onClick = {
+                                            menuOpen = false
+                                            showEditTrip = true
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
-                                    text = { Text("编辑行程信息") },
+                                    text = { Text("导出 Markdown") },
                                     onClick = {
                                         menuOpen = false
-                                        showEditTrip = true
+                                        detailVm.exportMarkdown { exportText = it }
                                     },
                                 )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("导出 Markdown") },
-                                onClick = {
-                                    menuOpen = false
-                                    detailVm.exportMarkdown { exportText = it }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("刷新") },
-                                onClick = {
-                                    menuOpen = false
-                                    detailVm.refreshAll()
-                                },
-                            )
-                            if (trip?.isOwner == true) {
                                 DropdownMenuItem(
-                                    text = { Text("删除行程", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text("刷新") },
                                     onClick = {
                                         menuOpen = false
-                                        confirmDeleteTrip = true
+                                        detailVm.refreshAll()
                                     },
                                 )
-                            } else {
-                                DropdownMenuItem(
-                                    text = { Text("退出行程", color = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        menuOpen = false
-                                        confirmLeaveTrip = true
-                                    },
-                                )
+                                if (trip?.isOwner == true) {
+                                    DropdownMenuItem(
+                                        text = { Text("删除行程", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            menuOpen = false
+                                            confirmDeleteTrip = true
+                                        },
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = { Text("退出行程", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            menuOpen = false
+                                            confirmLeaveTrip = true
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -225,79 +234,73 @@ fun TripDetailScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        Column(
+        Box(
             Modifier
                 .padding(innerPadding)
                 .fillMaxSize(),
         ) {
-            TripHeader(
-                trip = trip,
-                newActivityCount = unseen.size,
-                onOpenInvite = { showMembers = true },
-                onShowActivity = { showMembers = true },
-            )
-
-            // 页签改成可以横滑的胶囊，选中的那个是实心青绿，一眼知道自己在哪一页
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(tripTabs) { index, label ->
-                    val selected = tab == index
-                    Surface(
-                        onClick = { tab = index },
-                        modifier = Modifier.height(38.dp),
-                        shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+            if (currentModule == null) {
+                // 行程主页：封面 + 快捷入口大卡片；整页可下拉刷新
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = { detailVm.pullRefresh() },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            )
-                            if (index in unseenTabs) {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .background(
-                                            if (selected) BrandColors.Sun
-                                            else MaterialTheme.colorScheme.error,
-                                            CircleShape,
-                                        ),
-                                )
+                        TripHeader(
+                            trip = trip,
+                            newActivityCount = unseen.size,
+                            onOpenInvite = { showMembers = true },
+                            onShowActivity = { showMembers = true },
+                        )
+                        if (loading && trip == null) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
                             }
+                        } else {
+                            TripModuleOverview(
+                                trip = trip,
+                                places = places,
+                                links = links,
+                                comments = comments,
+                                checklist = checklist,
+                                decisions = decisions,
+                                unseenTabs = unseenTabs,
+                                onOpen = { activeModule = it },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
+                        Spacer(Modifier.height(28.dp))
                     }
                 }
-            }
-
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = { detailVm.pullRefresh() },
-                modifier = Modifier.weight(1f),
-            ) {
-                if (loading && trip == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else {
-                    when (tab) {
-                        0 -> ItineraryTab(detailVm, trip, places)
-                        1 -> MapTab(trip, places)
-                        2 -> LinksTab(detailVm, trip, links)
-                        3 -> DiscussionTab(detailVm, trip, comments)
-                        4 -> DecisionsTab(detailVm, trip, decisions)
-                        5 -> ChecklistTab(detailVm, trip, checklist)
-                        else -> BudgetTab(detailVm, trip, places)
+            } else {
+                // 点开某一张卡片后：整屏只显示对应的功能页面
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = { detailVm.pullRefresh() },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (loading && trip == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    } else {
+                        when (activeModule) {
+                            0 -> ItineraryTab(detailVm, trip, places)
+                            1 -> MapTab(trip, places)
+                            2 -> LinksTab(detailVm, trip, links)
+                            3 -> DiscussionTab(detailVm, trip, comments)
+                            4 -> DecisionsTab(detailVm, trip, decisions)
+                            5 -> ChecklistTab(detailVm, trip, checklist)
+                            else -> BudgetTab(detailVm, trip, places)
+                        }
                     }
                 }
             }
