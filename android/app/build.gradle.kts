@@ -11,8 +11,8 @@ android {
         applicationId = "com.plantogether.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 22
-        versionName = "0.22"
+        versionCode = 23
+        versionName = "0.23"
 
         // 打「装完就能用」的包时，把后端地址烧进 APK（可以用逗号隔开写多个候选）：
         //   gradle assembleDebug \
