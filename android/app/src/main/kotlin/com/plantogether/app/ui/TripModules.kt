@@ -105,7 +105,7 @@ fun TripModuleOverview(
         4 to when {
             decisions.isEmpty() -> "还没有投票"
             openDecisions > 0 -> "$openDecisions 个进行中"
-            else -> "共 ${decisions.size} 个决策"
+            else -> "共 ${decisions.size} 个投票"
         },
         5 to if (checklist.isEmpty()) "还没有事项" else "已完成 $doneCount / ${checklist.size}",
     )
@@ -184,11 +184,12 @@ private fun TripModuleTile(
     val surface = if (dark) module.ink.copy(alpha = 0.26f) else module.surface
     val ink = if (dark) module.surface else module.ink
     val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
-    val subInk = ink.copy(alpha = if (dark) 0.76f else 0.68f)
+    // 摘要文字也是信息，不再靠半透明“淡化”——浅色 90%、深色 92%，稳定过 AA。
+    val subInk = ink.copy(alpha = if (dark) 0.92f else 0.90f)
     Box(
         modifier = modifier
-            // 比正方形略扁一点，像参考图里的大方块；常见手机上一屏刚好放得下 6 张
-            .aspectRatio(1.2f)
+            // 比正方形略扁一点，像参考图里的大方块；略微压扁，让「预算」也露出来。
+            .aspectRatio(1.3f)
             .shadow(
                 elevation = 8.dp,
                 shape = shape,
@@ -222,7 +223,7 @@ private fun TripModuleTile(
                     Text(
                         "›",
                         style = MaterialTheme.typography.titleMedium,
-                        color = ink.copy(alpha = 0.74f),
+                        color = ink.copy(alpha = 0.92f),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -267,7 +268,7 @@ private fun BudgetBanner(
     val surface = if (dark) module.ink.copy(alpha = 0.26f) else module.surface
     val ink = if (dark) module.surface else module.ink
     val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
-    val subInk = ink.copy(alpha = if (dark) 0.76f else 0.68f)
+    val subInk = ink.copy(alpha = if (dark) 0.92f else 0.90f)
     Box(
         Modifier
             .fillMaxWidth()
@@ -323,7 +324,7 @@ private fun BudgetBanner(
                 Text(
                     "›",
                     style = MaterialTheme.typography.titleMedium,
-                    color = ink.copy(alpha = 0.74f),
+                    color = ink.copy(alpha = 0.92f),
                     fontWeight = FontWeight.Bold,
                 )
             }

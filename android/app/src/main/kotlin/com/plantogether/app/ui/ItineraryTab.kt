@@ -308,13 +308,13 @@ private fun PlaceCard(
                 }
             }
 
-            // 次要动作行：看点评 / 地图 靠左，谁加的靠右
+            // 次要动作行：查评价 / 地图 靠左，谁加的靠右
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = onLookup,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) { Text("看点评", style = MaterialTheme.typography.labelLarge) }
+                ) { Text("查评价", style = MaterialTheme.typography.labelLarge) }
                 if (!place.mapLink.isNullOrBlank()) {
                     TextButton(
                         onClick = {
@@ -343,23 +343,27 @@ private fun PlaceCard(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 上下移保留文字箭头（拖动之外的手动微调），弱化成小号
+                    // 拖动之外的手动微调：保留完整文字，触控高度至少 44dp
                     TextButton(
                         onClick = onMoveUp,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    ) { Text("↑", style = MaterialTheme.typography.labelLarge) }
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) { Text("上移", style = MaterialTheme.typography.labelLarge) }
                     TextButton(
                         onClick = onMoveDown,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    ) { Text("↓", style = MaterialTheme.typography.labelLarge) }
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) { Text("下移", style = MaterialTheme.typography.labelLarge) }
                     Spacer(Modifier.width(4.dp))
                     TextButton(
                         onClick = onEdit,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) { Text("编辑", style = MaterialTheme.typography.labelLarge) }
                     TextButton(
                         onClick = onDelete,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Text(
                             "删除",

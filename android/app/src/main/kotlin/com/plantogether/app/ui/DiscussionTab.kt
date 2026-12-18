@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +42,7 @@ fun DiscussionTab(
 ) {
     val canWrite = trip?.canWrite == true
     var input by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<CommentResponse?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -86,8 +89,9 @@ fun DiscussionTab(
                             }
                             if (comment.canDelete) {
                                 TextButton(
-                                    onClick = { viewModel.deleteComment(comment.id) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    onClick = { deleting = comment },
+                                    modifier = Modifier.heightIn(min = 44.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 ) {
                                     Text(
                                         "删除",
@@ -146,5 +150,20 @@ fun DiscussionTab(
                 modifier = Modifier.padding(16.dp),
             )
         }
+    }
+
+    deleting?.let { comment ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("删除这条发言？") },
+            text = { Text("「${comment.authorName}」的这条发言会从讨论区移除，且无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteComment(comment.id)
+                    deleting = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
+        )
     }
 }

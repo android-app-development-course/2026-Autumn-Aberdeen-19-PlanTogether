@@ -1849,3 +1849,47 @@ ReadWritePaths=/opt/plantogether
 ### 依赖变化
 
 无。改 `CityLandmarks.kt`、`CityLandmarksTest.kt`、版本号、README、Change_Log。
+
+## 2026-12-18 · 第二十七轮：按体验评价修触控、术语、地图与预算表述
+
+依据 `D:\PLAN DS评价工作区\PlanTogether-体验评价.md` 逐条斟酌。取舍原则：
+**能直接改好的交互/文案问题立即修；需要新数据模型或新业务的大改（真实记账、垫付结算）不硬做，
+先把文案改成不误导。** 用户之前选定的柔和纯色多色卡片、青绿品牌头图、手绘地标小景全部保留。
+
+### 改了什么
+
+| 评价里的问题 | 本轮处理 | 涉及文件 |
+|---|---|---|
+| 危险操作与次要按钮太小、样式不统一 | 行程卡四个操作、清单编辑/删除、投票各操作、讨论删除、地图「导航 ›」都保证 ≥44dp 高点击区；地图 ＋/－/全 38→48dp，补读屏描述；图钉命中 30px→26dp | `ItineraryTab.kt`、`ChecklistTab.kt`、`DecisionsTab.kt`、`DiscussionTab.kt`、`MapTab.kt`、`TripMap.kt` |
+| 删发言/删选项/取消投票可能误触且没有说明 | 讨论删除、投票删除选项、取消投票都新增二次确认 AlertDialog，讲清不可恢复/会移除什么；确认键红色，取消键中性 | `DiscussionTab.kt`、`DecisionsTab.kt` |
+| 「决策」和「投票」混着叫，暗号/看点评等词不统一 | 用户可见的决策全部改「投票」（已出结果、设为结果、发起新投票、取消投票）；「暗号」→「邀请码」、「看点评」→「查评价」、「复制店名」→「复制地点名」、「去哪里看这家店」→「看看大家怎么说」、关键词改为「怎么样」 | `DecisionsTab.kt`、`TripDetailScreen.kt`、`ItineraryTab.kt`、`ExternalLookup.kt`、`TripModules.kt` |
+| 预算看起来像真实花费 | 改名为「地点预算合计（计划）」「按天预算」「地点预算明细」，底部说明明确不是实际支出、不记录付款与结算；**未新增**账本/垫付/结算功能 | `BudgetTab.kt` |
+| 地图图钉挤、小、看不出一天和路线 | 图钉放大并加阴影/白环；按天固定 7 色配色（深色可配白字）；同一天按顺序画白底彩色路线；图例与列表编号同色；选中图钉加外环；重叠摊开半径/间距按 dp 计算 | `TripMap.kt`、`MapTab.kt` |
+| 次要文字太淡、进度条末端有孤立圆点 | 次级文字透明度深色 0.76→0.92、浅色 0.68→0.90；暖色强调 `#D2694C`→`#A8442E`；进度条 `gapSize = 0.dp` + `drawStopIndicator = {}` 去掉末端圆点 | `TripModules.kt`、`theme/Theme.kt`、`BudgetTab.kt`、`ChecklistTab.kt`、`DecisionsTab.kt` |
+| 卡片太高、一屏内容少；大字号会挤坏排版 | 便签比例 1.2→1.3；系统字号映射限制在 85%–130%；顶栏标题固定 19sp；卡片摘要字号随着系统字体受控放大 | `TripModules.kt`、`theme/Theme.kt`、`TripDetailScreen.kt` |
+| 进入功能页回来滚动位置丢失 | 行程主页滚动状态提升到 `TripDetailScreen`，进出功能页不重置 | `TripDetailScreen.kt` |
+
+另外顺手修正了行程主页地图摘要里的「按天」措辞和预算说明，保持与功能页一致。
+
+### 没有做什么
+
+- **没有实现真实的支付/垫付/AA 结算账本**：评价里提到的「费用明细像流水、没有实际花费」根源是数据模型只有地点计划预算；
+  本轮明确文案为计划预算，不改后端表结构和接口，避免半套账本误导用户。
+- 没有引入任何图片、图标库、地图 SDK 或新依赖；所有地图连线与配色都是 Canvas + 现有 Compose。
+- 没有改已有柔和纯色多色方案、地标小景、品牌 Logo 与启动页。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle testDebugUnitTest assembleDebug`（带服务器默认地址） | BUILD SUCCESSFUL |
+| 单元测试 | 26 个全部通过（解析 18 + 地标 8） |
+| 版本号 | `versionCode 24` / `versionName 0.24` |
+| 模拟器 API 37 | 行程主页顶/底（字号、对比度、卡片高度）；地图页（按天配色、路线、图例、放大按钮）；行程页（查评价、上移下移等）；预算页（新标题、进度条无末端圆点、说明）；投票页及删除选项/取消投票确认框；清单页及删除确认框；讨论页及删除确认框；链接页均正常 |
+| 交互回归 | 进入功能页后系统返回保留概览滚动位置；1.5 倍系统字号下概览无横向溢出（标题按设计省略号）；深色模式正常 |
+| 数据清理 | demo 账号仍为原 2 个行程，无临时预览数据 |
+
+截图：`.tools\shots\r27-list.png`、`r27-overview.png`、`r27-overview-bottom.png`、`r27-overview-retained.png`、
+`r27-map.png`、`r27-itinerary.png`、`r27-budget.png`、`r27-vote.png`、`r27-vote-dialog.png`、
+`r27-vote-cancel-dialog.png`、`r27-checklist.png`、`r27-checklist-dialog.png`、`r27-discussion.png`、
+`r27-discussion-dialog.png`、`r27-links.png`、`r27-font15.png`、`r27-dark.png`。

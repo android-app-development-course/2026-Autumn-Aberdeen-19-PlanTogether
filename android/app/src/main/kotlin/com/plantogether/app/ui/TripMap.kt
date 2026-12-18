@@ -32,11 +32,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plantogether.app.data.MapTiles
 import com.plantogether.app.data.PlaceResponse
+import com.plantogether.app.data.TripResponse
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.atan
@@ -59,6 +68,19 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.tan
+
+/** 地图上「同一天」的配色：图钉、连线、列表编号和图例共用，深色底上都能配白字。 */
+private val MapDayPalette = listOf(
+    Color(0xFF0F6E6E),
+    Color(0xFF2753A3),
+    Color(0xFF7A3E9D),
+    Color(0xFFA8442E),
+    Color(0xFF7A5A12),
+    Color(0xFF17694C),
+    Color(0xFF8A3050),
+)
+
+internal fun mapDayColor(index: Int): Color = MapDayPalette[index.mod(MapDayPalette.size)]
 
 /**
  * 行程地图：真实地图瓦片 + 所有地点的编号图钉。
@@ -74,12 +96,36 @@ fun TripMap(
     selectedId: Long?,
     onSelect: (PlaceResponse?) -> Unit,
     modifier: Modifier = Modifier,
+    trip: TripResponse? = null,
 ) {
     val context = LocalContext.current
 
     val plotted = remember(places) {
         places.filter { it.latitude != null && it.longitude != null }.sortedBy { it.sortOrder }
     }
+    val dayGroups = remember(plotted, trip?.startDate) { groupPlaces(plotted, trip) }
+    val dayIndexByPlaceId = remember(dayGroups) {
+        buildMap {
+            dayGroups.forEachIndexed { index, group ->
+                group.places.forEach { put(it.id, index) }
+            }
+        }
+    }
+
+    val density = LocalDensity.current
+    val touchRadiusPx = with(density) { 26.dp.toPx() }
+    val markerRadiusPx = with(density) { 10.dp.toPx() }
+    val whiteRingPx = with(density) { 11.5.dp.toPx() }
+    val shadowRadiusPx = with(density) { 12.5.dp.toPx() }
+    val shadowOffsetPx = with(density) { 1.5.dp.toPx() }
+    val selectedRingRadiusPx = with(density) { 17.dp.toPx() }
+    val selectedRingWidthPx = with(density) { 2.5.dp.toPx() }
+    val spreadRadiusPx = with(density) { 22.dp.toPx() }
+    val spreadStepPx = with(density) { 6.dp.toPx() }
+    val clusterDistancePx = with(density) { 28.dp.toPx() }
+    val spreadLineWidthPx = with(density) { 1.5.dp.toPx() }
+    val edgeMarginPx = with(density) { 34.dp.toPx() }
+    val routeWidthPx = with(density) { 4.dp.toPx() }
 
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var tileVersion by remember { mutableIntStateOf(0) }
@@ -156,13 +202,20 @@ fun TripMap(
 
     // 图钉位置只算一次，画和点选都用它 —— 否则摊开之后点到的还是原来重叠的位置。
     // 顺带一提：这里必须把 zoom 和视野都放进 key，否则地图动了图钉不跟着动。
-    val markers = remember(zoom, centerX, centerY, viewport, plotted) {
+    val markers = remember(
+        zoom, centerX, centerY, viewport, plotted,
+        clusterDistancePx, spreadRadiusPx, spreadStepPx, edgeMarginPx,
+    ) {
         spreadMarkers(
             places = plotted,
             viewport = viewport,
             left = centerX - viewport.width / 2.0,
             top = centerY - viewport.height / 2.0,
             worldSize = worldSize,
+            clusterDistance = clusterDistancePx,
+            baseRadius = spreadRadiusPx,
+            radiusStep = spreadStepPx,
+            edgeMargin = edgeMarginPx,
         )
     }
 
@@ -170,8 +223,6 @@ fun TripMap(
     val latestOnSelect by rememberUpdatedState(onSelect)
 
     val markerStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
-    val markerColor = MaterialTheme.colorScheme.primary
-    val markerTextColor = MaterialTheme.colorScheme.onPrimary
     val selectedColor = MaterialTheme.colorScheme.secondary
     val selectedTextColor = MaterialTheme.colorScheme.onSecondary
     val textMeasurer = rememberTextMeasurer()
@@ -198,12 +249,12 @@ fun TripMap(
                         centerLat = latOf(liveY - dragAmount.y).coerceIn(-85.0, 85.0)
                     }
                 }
-                .pointerInput(Unit) {
-                    // 点图钉选中。按「离哪个图钉最近、且在 30px 内」判定 ——
+                .pointerInput(touchRadiusPx) {
+                    // 点图钉选中。按「离哪个图钉最近、且在 26dp 内」判定 ——
                     // 手指比图钉大得多，要求精确命中图形根本点不中。
                     detectTapGestures { offset ->
                         var best: PlaceResponse? = null
-                        var bestDistance = 30f
+                        var bestDistance = touchRadiusPx
                         latestMarkers.forEach { marker ->
                             val d = hypot(offset.x - marker.position.x, offset.y - marker.position.y)
                             if (d < bestDistance) {
@@ -233,15 +284,45 @@ fun TripMap(
                 )
             }
 
+            // 同一天的地点按行程顺序连成路线；先用白线垫底，浅色底图上也看得清
+            dayGroups.forEachIndexed { dayIndex, group ->
+                val ids = group.places.map { it.id }.toSet()
+                val points = markers
+                    .filter { it.place.id in ids }
+                    .sortedBy { it.index }
+                    .map { it.position }
+                if (points.size >= 2) {
+                    val path = Path().apply {
+                        moveTo(points.first().x, points.first().y)
+                        for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = Color.White.copy(alpha = 0.88f),
+                        style = Stroke(
+                            width = routeWidthPx + 3.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                    drawPath(
+                        path = path,
+                        color = mapDayColor(dayIndex),
+                        style = Stroke(width = routeWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
+
             // 挤在一起的图钉会被推开，从推开的位置画一条细线连回真实位置，
             // 免得摊开之后看不出本来在哪儿
             markers.forEach { marker ->
                 if (marker.spread) {
+                    val dayColor = mapDayColor(dayIndexByPlaceId[marker.place.id] ?: 0)
                     drawLine(
-                        color = markerColor.copy(alpha = 0.35f),
+                        color = dayColor.copy(alpha = 0.55f),
                         start = marker.position,
                         end = marker.origin,
-                        strokeWidth = 1.5f,
+                        strokeWidth = spreadLineWidthPx,
                     )
                 }
             }
@@ -250,17 +331,22 @@ fun TripMap(
                 val sx = marker.position.x
                 val sy = marker.position.y
                 val isSelected = marker.place.id == selectedId
-                val fill = if (isSelected) selectedColor else markerColor
+                val fill = if (isSelected) selectedColor
+                else mapDayColor(dayIndexByPlaceId[marker.place.id] ?: 0)
 
-                drawCircle(Color.Black.copy(alpha = 0.20f), 15f, Offset(sx, sy + 2f))
-                drawCircle(Color.White, 14f, Offset(sx, sy))
-                drawCircle(fill, 11.5f, Offset(sx, sy))
+                drawCircle(
+                    Color.Black.copy(alpha = 0.22f),
+                    shadowRadiusPx,
+                    Offset(sx, sy + shadowOffsetPx),
+                )
+                drawCircle(Color.White, whiteRingPx, Offset(sx, sy))
+                drawCircle(fill, markerRadiusPx, Offset(sx, sy))
                 if (isSelected) {
                     drawCircle(
-                        color = fill.copy(alpha = 0.45f),
-                        radius = 24f,
+                        color = fill.copy(alpha = 0.55f),
+                        radius = selectedRingRadiusPx,
                         center = Offset(sx, sy),
-                        style = Stroke(width = 2.5f),
+                        style = Stroke(width = selectedRingWidthPx),
                     )
                 }
 
@@ -268,7 +354,7 @@ fun TripMap(
                 val measured = textMeasurer.measure("${marker.index + 1}", markerStyle)
                 drawText(
                     textLayoutResult = measured,
-                    color = if (isSelected) selectedTextColor else markerTextColor,
+                    color = if (isSelected) selectedTextColor else Color.White,
                     topLeft = Offset(
                         sx - measured.size.width / 2f,
                         sy - measured.size.height / 2f,
@@ -291,17 +377,17 @@ fun TripMap(
             modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            MapIconButton("＋", enabled = zoom < 18) {
+            MapIconButton("＋", description = "放大地图", enabled = zoom < 18) {
                 zoom += 1
                 failedTiles = 0
                 tileVersion = 0
             }
-            MapIconButton("－", enabled = zoom > 3) {
+            MapIconButton("－", description = "缩小地图", enabled = zoom > 3) {
                 zoom -= 1
                 failedTiles = 0
                 tileVersion = 0
             }
-            MapIconButton("全") {
+            MapIconButton("全", description = "显示全部地点") {
                 val fit = fitViewport(plotted, viewport)
                 zoom = fit.zoom
                 centerLat = fit.lat
@@ -379,6 +465,10 @@ private fun spreadMarkers(
     left: Double,
     top: Double,
     worldSize: Double,
+    clusterDistance: Float,
+    baseRadius: Float,
+    radiusStep: Float,
+    edgeMargin: Float,
 ): List<MapMarker> {
     if (viewport.width <= 0 || viewport.height <= 0) return emptyList()
 
@@ -387,8 +477,10 @@ private fun spreadMarkers(
         val lng = place.longitude ?: return@mapIndexedNotNull null
         val sx = ((lng + 180.0) / 360.0 * worldSize - left).toFloat()
         val sy = (yOf(lat, worldSize) - top).toFloat()
-        // 视野外的不画（留 40px 余量，边上的图钉不至于突然消失）
-        if (sx < -40f || sy < -40f || sx > viewport.width + 40f || sy > viewport.height + 40f) {
+        // 视野外的不画（留一点余量，边上的大图钉不至于突然消失）
+        if (sx < -edgeMargin || sy < -edgeMargin ||
+            sx > viewport.width + edgeMargin || sy > viewport.height + edgeMargin
+        ) {
             null
         } else {
             Triple(index, place, Offset(sx, sy))
@@ -398,7 +490,7 @@ private fun spreadMarkers(
     val clusters = mutableListOf<MutableList<Triple<Int, PlaceResponse, Offset>>>()
     raw.forEach { marker ->
         val home = clusters.firstOrNull { cluster ->
-            cluster.any { (_, _, o) -> (o - marker.third).getDistance() < 30f }
+            cluster.any { (_, _, o) -> (o - marker.third).getDistance() < clusterDistance }
         }
         if (home != null) home.add(marker) else clusters.add(mutableListOf(marker))
     }
@@ -414,7 +506,7 @@ private fun spreadMarkers(
                 cluster.map { it.third.y }.average().toFloat(),
             )
             // 半径随人数涨一点，但别撑太大
-            val radius = 20f + (cluster.size - 2) * 6f
+            val radius = baseRadius + (cluster.size - 2) * radiusStep
             cluster.forEachIndexed { i, entry ->
                 val (index, place, origin) = entry
                 val angle = (2 * PI * i / cluster.size - PI / 2).toFloat()
@@ -470,19 +562,29 @@ private fun fitViewport(places: List<PlaceResponse>, viewport: IntSize): MapView
 }
 
 @Composable
-private fun MapIconButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun MapIconButton(
+    label: String,
+    description: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 4.dp,
-        modifier = Modifier.size(38.dp),
+        modifier = Modifier
+            .size(48.dp)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 label,
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
                 color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
             )

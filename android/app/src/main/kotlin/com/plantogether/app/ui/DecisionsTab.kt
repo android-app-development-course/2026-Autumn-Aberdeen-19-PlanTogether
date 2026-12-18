@@ -41,7 +41,7 @@ import com.plantogether.app.data.DecisionRequest
 import com.plantogether.app.data.DecisionResponse
 import com.plantogether.app.data.TripResponse
 
-/** 群决策：一个问题上大家投票，最后标成「已定案」。 */
+/** 群投票：一个问题上大家投票，最后标出「已出结果」。 */
 @Composable
 fun DecisionsTab(
     viewModel: TripDetailViewModel,
@@ -53,6 +53,8 @@ fun DecisionsTab(
     var addingOptionFor by remember { mutableStateOf<DecisionResponse?>(null) }
     var confirming by remember { mutableStateOf<Pair<DecisionResponse, DecisionOptionResponse>?>(null) }
     var deleting by remember { mutableStateOf<DecisionResponse?>(null) }
+    var removingOption by remember { mutableStateOf<Pair<DecisionResponse, DecisionOptionResponse>?>(null) }
+    var cancelling by remember { mutableStateOf<DecisionResponse?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -64,7 +66,7 @@ fun DecisionsTab(
             if (decisions.isEmpty()) {
                 item {
                     EmptyState(
-                        title = "还没有决策",
+                        title = "还没有投票",
                         hint = "遇到「去哪吃」「住哪个片区」这类分歧，发起一个投票让大家一起定。",
                         icon = "⇄",
                     )
@@ -77,9 +79,9 @@ fun DecisionsTab(
                     onVote = { optionId -> viewModel.vote(decision.id, optionId) },
                     onDecide = { option -> confirming = decision to option },
                     onReopen = { viewModel.reopenDecision(decision) },
-                    onCancel = { viewModel.cancelDecision(decision) },
+                    onCancel = { cancelling = decision },
                     onAddOption = { addingOptionFor = decision },
-                    onRemoveOption = { optionId -> viewModel.removeDecisionOption(decision.id, optionId) },
+                    onRemoveOption = { option -> removingOption = decision to option },
                     onDelete = { deleting = decision },
                 )
             }
@@ -90,12 +92,12 @@ fun DecisionsTab(
                 onClick = { showCreate = true },
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 10.dp)
+                    .fillMaxWidth()
+                    .height(50.dp),
             ) {
-                Text("发起新决策", style = MaterialTheme.typography.titleSmall)
+                Text("发起新投票", style = MaterialTheme.typography.titleSmall)
             }
         }
     }
@@ -122,23 +124,53 @@ fun DecisionsTab(
     confirming?.let { (decision, option) ->
         AlertDialog(
             onDismissRequest = { confirming = null },
-            title = { Text("定案") },
-            text = { Text("把「${option.title}」作为「${decision.title}」的最终结果？定案后仍然可以重新开放。") },
+            title = { Text("设为结果") },
+            text = { Text("把「${option.title}」设为「${decision.title}」的投票结果？之后仍然可以重新开放。") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.decide(decision, option.id)
                     confirming = null
-                }) { Text("定案") }
+                }) { Text("设为结果") }
             },
             dismissButton = { TextButton(onClick = { confirming = null }) { Text("取消") } },
+        )
+    }
+
+    removingOption?.let { (decision, option) ->
+        AlertDialog(
+            onDismissRequest = { removingOption = null },
+            title = { Text("删除选项") },
+            text = { Text("确定删除选项「${option.title}」吗？投给它的票也会一起移除。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.removeDecisionOption(decision.id, option.id)
+                    removingOption = null
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { removingOption = null }) { Text("保留") } },
+        )
+    }
+
+    cancelling?.let { decision ->
+        AlertDialog(
+            onDismissRequest = { cancelling = null },
+            title = { Text("取消投票") },
+            text = { Text("取消后大家不能再给「${decision.title}」投票，这项投票会标记为已取消，记录仍会保留。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.cancelDecision(decision)
+                    cancelling = null
+                }) { Text("取消投票", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { cancelling = null }) { Text("继续投票") } },
         )
     }
 
     deleting?.let { decision ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("删除决策") },
-            text = { Text("确定删除「${decision.title}」以及它的所有选项和投票吗？") },
+            title = { Text("删除投票") },
+            text = { Text("确定删除「${decision.title}」以及它的所有选项和投票记录吗？删除后无法恢复。") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteDecision(decision.id)
@@ -159,11 +191,11 @@ private fun DecisionCard(
     onReopen: () -> Unit,
     onCancel: () -> Unit,
     onAddOption: () -> Unit,
-    onRemoveOption: (Long) -> Unit,
+    onRemoveOption: (DecisionOptionResponse) -> Unit,
     onDelete: () -> Unit,
 ) {
     val statusText = when {
-        decision.isDecided -> "已定案"
+        decision.isDecided -> "已出结果"
         decision.isCancelled -> "已取消"
         else -> "投票中"
     }
@@ -228,7 +260,7 @@ private fun DecisionCard(
                             )
                             if (isWinner) {
                                 Text(
-                                    "已定",
+                                    "结果",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
@@ -248,6 +280,8 @@ private fun DecisionCard(
                                     .fillMaxWidth()
                                     .height(5.dp),
                                 strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
                             )
                         }
                         if (option.voterNames.isNotEmpty()) {
@@ -266,14 +300,16 @@ private fun DecisionCard(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(
                                     onClick = { onDecide(option) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                ) { Text("定为结果", style = MaterialTheme.typography.labelLarge) }
+                                    modifier = Modifier.heightIn(min = 44.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                ) { Text("设为结果", style = MaterialTheme.typography.labelLarge) }
                                 TextButton(
-                                    onClick = { onRemoveOption(option.id) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    onClick = { onRemoveOption(option) },
+                                    modifier = Modifier.heightIn(min = 44.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 ) {
                                     Text(
-                                        "删选项",
+                                        "删除选项",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.error,
                                     )
@@ -313,23 +349,27 @@ private fun DecisionCard(
                 ) {
                     TextButton(
                         onClick = onAddOption,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) { Text("加选项", style = MaterialTheme.typography.labelLarge) }
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) { Text("添加选项", style = MaterialTheme.typography.labelLarge) }
                     if (decision.isDecided) {
                         TextButton(
                             onClick = onReopen,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         ) { Text("重新开放", style = MaterialTheme.typography.labelLarge) }
                     } else if (!decision.isCancelled) {
                         TextButton(
                             onClick = onCancel,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("取消决策", style = MaterialTheme.typography.labelLarge) }
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        ) { Text("取消投票", style = MaterialTheme.typography.labelLarge) }
                     }
                     if (decision.canDelete) {
                         TextButton(
                             onClick = onDelete,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         ) {
                             Text(
                                 "删除",
@@ -356,7 +396,7 @@ private fun CreateDecisionDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp) {
             Column(Modifier.padding(20.dp)) {
-                Text("发起决策", style = MaterialTheme.typography.titleLarge)
+                Text("发起投票", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
                 Column(
                     Modifier
@@ -366,7 +406,7 @@ private fun CreateDecisionDialog(
                     OutlinedTextField(
                         title,
                         { title = it },
-                        label = { Text("要决定什么 *") },
+                        label = { Text("要投票决定什么 *") },
                         placeholder = { Text("例如：周六晚上吃什么") },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -407,7 +447,7 @@ private fun CreateDecisionDialog(
                             )
                         },
                         enabled = title.isNotBlank(),
-                    ) { Text("发起") }
+                    ) { Text("发起投票") }
                 }
             }
         }
@@ -427,7 +467,7 @@ private fun AddOptionDialog(
             Column(Modifier.padding(20.dp)) {
                 Text("添加选项", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
-                Text("决策：$decisionTitle", style = MaterialTheme.typography.bodySmall)
+                Text("投票：$decisionTitle", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     title,

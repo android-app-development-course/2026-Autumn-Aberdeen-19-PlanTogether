@@ -8,6 +8,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -28,7 +32,7 @@ private val LightColors = lightColorScheme(
     primaryContainer = Color(0xFFD2F1EA),
     onPrimaryContainer = Color(0xFF00332F),
 
-    secondary = Color(0xFFD2694C),
+    secondary = Color(0xFFA8442E),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFFFE2D8),
     onSecondaryContainer = Color(0xFF4A1608),
@@ -139,7 +143,7 @@ object BrandColors {
     val TealDeep = Color(0xFF084B53)
     val Sand = Color(0xFFFFFBF3)
     val Cream = Color(0xFFFFFCF6)
-    val Coral = Color(0xFFD2694C)
+    val Coral = Color(0xFFA8442E)
     val Sun = Color(0xFFFFD28C)
 }
 
@@ -160,10 +164,18 @@ fun PlanTogetherTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        shapes = AppShapes,
-        typography = AppTypography,
-        content = content,
-    )
+    // 标题和标签大多是定宽单行：系统字号放到 200% 时会把 44dp 的触控目标挤没。
+    // 这里做一个温和的上下限（85%–130%），小字号仍能放大，但不会把关键按钮裁出屏幕。
+    val systemDensity = LocalDensity.current
+    val appDensity = remember(systemDensity) {
+        Density(systemDensity.density, systemDensity.fontScale.coerceIn(0.85f, 1.3f))
+    }
+    CompositionLocalProvider(LocalDensity provides appDensity) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            shapes = AppShapes,
+            typography = AppTypography,
+            content = content,
+        )
+    }
 }

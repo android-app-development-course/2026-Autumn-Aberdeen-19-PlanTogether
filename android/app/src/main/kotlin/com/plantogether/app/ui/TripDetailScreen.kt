@@ -119,6 +119,8 @@ fun TripDetailScreen(
 
     // -1 = 行程主页（品牌封面 + 快捷入口大卡片）；0..6 = 进入对应功能
     var activeModule by rememberSaveable { mutableIntStateOf(-1) }
+    // 提到分支外面：进入功能页再点「‹ 总览」回来时，保留刚才滚到的位置。
+    val overviewScrollState = rememberScrollState()
     var showMembers by remember { mutableStateOf(false) }
     var showEditTrip by remember { mutableStateOf(false) }
     var confirmDeleteTrip by remember { mutableStateOf(false) }
@@ -169,6 +171,8 @@ fun TripDetailScreen(
                         currentModule ?: (trip?.title ?: "行程详情"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        // 顶栏固定 19sp：大字号下给返回和「更多」留出位置，不被标题挤出屏幕。
+                        fontSize = 19.sp,
                     )
                 },
                 navigationIcon = {
@@ -251,7 +255,7 @@ fun TripDetailScreen(
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(overviewScrollState),
                     ) {
                         TripHeader(
                             trip = trip,
@@ -488,7 +492,7 @@ private fun TripHeader(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text(
-                            "邀请队友的暗号",
+                            "邀请队友的邀请码",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.70f),
                         )

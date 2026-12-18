@@ -59,7 +59,7 @@ fun BudgetTab(
             Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "已计划支出",
+                        "地点预算合计（计划）",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -84,6 +84,8 @@ fun BudgetTab(
                             .fillMaxWidth()
                             .height(6.dp),
                         strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                     )
                     Spacer(Modifier.height(4.dp))
                     val diff = target - planned
@@ -116,7 +118,7 @@ fun BudgetTab(
         }
 
         Spacer(Modifier.height(18.dp))
-        SectionLabel("按天拆分")
+        SectionLabel("按天预算")
         Spacer(Modifier.height(6.dp))
         val groups = groupPlaces(places, trip)
         if (groups.isEmpty()) {
@@ -160,7 +162,7 @@ fun BudgetTab(
         }
 
         Spacer(Modifier.height(18.dp))
-        SectionLabel("费用明细")
+        SectionLabel("地点预算明细")
         Spacer(Modifier.height(6.dp))
         val withBudget = places.filter { it.budget != null }.sortedBy { it.sortOrder }
         if (withBudget.isEmpty()) {
@@ -204,7 +206,7 @@ fun BudgetTab(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                "这里的金额全部由成员手动填写，不包含实时票价、汇率或任何平台报价。",
+                "这里只汇总成员手填的地点计划预算，不是实际支出，也不含实时票价、汇率或平台报价；暂不记录谁付了钱和结算。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(12.dp),

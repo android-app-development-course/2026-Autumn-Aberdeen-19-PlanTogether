@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -76,6 +77,8 @@ fun ChecklistTab(
                             .fillMaxWidth()
                             .height(6.dp),
                         strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                     )
                 }
             }
@@ -141,14 +144,16 @@ fun ChecklistTab(
                         if (canWrite) {
                             TextButton(
                                 onClick = { editing = item },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) { Text("改", style = MaterialTheme.typography.labelLarge) }
+                                modifier = Modifier.heightIn(min = 44.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            ) { Text("编辑", style = MaterialTheme.typography.labelLarge) }
                             TextButton(
                                 onClick = { deleting = item },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.heightIn(min = 44.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             ) {
                                 Text(
-                                    "删",
+                                    "删除",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.error,
                                 )

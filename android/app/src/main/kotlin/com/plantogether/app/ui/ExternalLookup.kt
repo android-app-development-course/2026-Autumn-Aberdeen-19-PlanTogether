@@ -108,7 +108,7 @@ fun LookupSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
         ) {
-            Text("去哪里看这家店", style = MaterialTheme.typography.titleLarge)
+            Text("看看大家怎么说", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(2.dp))
             Text(
                 keyword,
@@ -163,7 +163,7 @@ fun LookupSheet(
             }
 
             Spacer(Modifier.height(12.dp))
-            SectionLabel("看真实食客怎么说")
+            SectionLabel("看看其他人怎么说")
             Spacer(Modifier.height(4.dp))
 
             LookupRow(
@@ -200,9 +200,9 @@ fun LookupSheet(
             )
             LookupRow(
                 title = "小红书 / 微博",
-                subtitle = "搜「$keyword 好吃吗」看素人说法",
+                subtitle = "搜「$keyword 怎么样」看大家的真实分享",
                 onClick = {
-                    copyToClipboard(context, "关键词", "$keyword 好吃吗")
+                    copyToClipboard(context, "关键词", "$keyword 怎么样")
                     Toast.makeText(context, "已复制，去小红书搜搜看", Toast.LENGTH_SHORT).show()
                     onDismiss()
                 },
@@ -211,7 +211,7 @@ fun LookupSheet(
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
 
             LookupRow(
-                title = "复制店名",
+                title = "复制地点名",
                 subtitle = "粘到任意 App 里自己搜",
                 onClick = {
                     copyToClipboard(context, "店名", keyword)
