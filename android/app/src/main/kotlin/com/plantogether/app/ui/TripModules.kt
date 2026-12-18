@@ -3,6 +3,7 @@ package com.plantogether.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,6 @@ import com.plantogether.app.data.DecisionResponse
 import com.plantogether.app.data.LinkResponse
 import com.plantogether.app.data.PlaceResponse
 import com.plantogether.app.data.TripResponse
-import com.plantogether.app.ui.theme.BrandColors
 
 /**
  * 行程主页的「快捷入口」。
@@ -54,8 +54,8 @@ import com.plantogether.app.ui.theme.BrandColors
  *   - 「预算」用同色系的通栏横幅，正好凑齐整屏的节奏（也避免 7 张放成 2 列时落单）
  * 点任意一张卡片，才进入对应功能的完整界面，顶栏会换成该功能标题 + 「‹ 总览」。
  *
- * 配色按用户要求统一：浅色模式下所有方块（六张 + 预算横幅）都用同一种墨绿色底，
- * 文字和图标用暖白色，像一叠整整齐齐的墨绿卡片码在米色纸底上。
+ * 配色没有用渐变或高饱和色，而是低饱和的浅色底 + 深色同系墨色（像便签纸）：
+ * 看久了不刺眼，文字和图标对比度也够。深色模式下自动换成「深底 + 浅墨色」。
  */
 enum class TripModuleIcon { Route, Map, Link, Chat, Vote, Checklist, Budget }
 
@@ -63,24 +63,24 @@ data class TripModule(
     val index: Int,
     val label: String,
     val icon: TripModuleIcon,
+    /** 浅色模式下的柔和纯色底。 */
+    val surface: Color,
+    /** 同时用作浅色模式的文字/图标色，以及深色模式的底色基底。 */
+    val ink: Color,
 )
-
-/** 所有快捷入口方块统一的墨绿色底（就是上一版「行程」卡片用的那个墨色）。 */
-private val TileGreen = Color(0xFF0E5E5A)
-private val TileCream = Color(0xFFF7FAF4)
-private val TileChip = Color(0x1FFFFFFF)
 
 /** index 与以前 tripTabs 的下标一一对应，未读映射不用改。 */
 private val shortcutModules = listOf(
-    TripModule(0, "行程", TripModuleIcon.Route),
-    TripModule(1, "地图", TripModuleIcon.Map),
-    TripModule(2, "链接", TripModuleIcon.Link),
-    TripModule(3, "讨论", TripModuleIcon.Chat),
-    TripModule(4, "投票", TripModuleIcon.Vote),
-    TripModule(5, "清单", TripModuleIcon.Checklist),
+    TripModule(0, "行程", TripModuleIcon.Route, Color(0xFFD6EFE8), Color(0xFF0E5E5A)),
+    TripModule(1, "地图", TripModuleIcon.Map, Color(0xFFDCE8FB), Color(0xFF2753A3)),
+    TripModule(2, "链接", TripModuleIcon.Link, Color(0xFFE9E1F9), Color(0xFF5537A8)),
+    TripModule(3, "讨论", TripModuleIcon.Chat, Color(0xFFF8DFE6), Color(0xFF9A3050)),
+    TripModule(4, "投票", TripModuleIcon.Vote, Color(0xFFFAEDD4), Color(0xFF8A5A10)),
+    TripModule(5, "清单", TripModuleIcon.Checklist, Color(0xFFD8F0E0), Color(0xFF17694C)),
 )
 
-private val budgetModule = TripModule(6, "预算", TripModuleIcon.Budget)
+private val budgetModule =
+    TripModule(6, "预算", TripModuleIcon.Budget, Color(0xFFFBE4D9), Color(0xFF96432A))
 
 @Composable
 fun TripModuleOverview(
@@ -179,6 +179,12 @@ private fun TripModuleTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(28.dp)
+    val dark = isSystemInDarkTheme()
+    // 浅色：柔和浅底 + 深墨字；深色：把深墨色按透明度叠在暗底上当底，浅底反过来当字色
+    val surface = if (dark) module.ink.copy(alpha = 0.26f) else module.surface
+    val ink = if (dark) module.surface else module.ink
+    val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
+    val subInk = ink.copy(alpha = if (dark) 0.76f else 0.68f)
     Box(
         modifier = modifier
             // 比正方形略扁一点，像参考图里的大方块；常见手机上一屏刚好放得下 6 张
@@ -187,11 +193,11 @@ private fun TripModuleTile(
                 elevation = 8.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = TileGreen.copy(alpha = 0.22f),
-                spotColor = TileGreen.copy(alpha = 0.28f),
+                ambientColor = module.ink.copy(alpha = if (dark) 0.35f else 0.16f),
+                spotColor = module.ink.copy(alpha = if (dark) 0.40f else 0.22f),
             )
             .clip(shape)
-            .background(TileGreen)
+            .background(surface)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -200,23 +206,23 @@ private fun TripModuleTile(
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(13.dp))
-                        .background(TileChip),
+                        .background(chip),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ModuleGlyph(module.icon, TileCream, Modifier.size(24.dp))
+                    ModuleGlyph(module.icon, ink, Modifier.size(24.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(TileChip),
+                        .background(chip),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         "›",
                         style = MaterialTheme.typography.titleMedium,
-                        color = TileCream.copy(alpha = 0.76f),
+                        color = ink.copy(alpha = 0.74f),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -226,7 +232,7 @@ private fun TripModuleTile(
                 Text(
                     module.label,
                     style = MaterialTheme.typography.titleLarge,
-                    color = TileCream,
+                    color = ink,
                     fontWeight = FontWeight.Bold,
                 )
                 if (hasUpdate) {
@@ -234,7 +240,7 @@ private fun TripModuleTile(
                     Box(
                         Modifier
                             .size(8.dp)
-                            .background(BrandColors.Sun, CircleShape),
+                            .background(MaterialTheme.colorScheme.secondary, CircleShape),
                     )
                 }
             }
@@ -242,7 +248,7 @@ private fun TripModuleTile(
             Text(
                 summary,
                 style = MaterialTheme.typography.bodySmall,
-                color = TileCream.copy(alpha = 0.72f),
+                color = subInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -257,6 +263,11 @@ private fun BudgetBanner(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(28.dp)
+    val dark = isSystemInDarkTheme()
+    val surface = if (dark) module.ink.copy(alpha = 0.26f) else module.surface
+    val ink = if (dark) module.surface else module.ink
+    val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
+    val subInk = ink.copy(alpha = if (dark) 0.76f else 0.68f)
     Box(
         Modifier
             .fillMaxWidth()
@@ -265,11 +276,11 @@ private fun BudgetBanner(
                 elevation = 8.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = TileGreen.copy(alpha = 0.22f),
-                spotColor = TileGreen.copy(alpha = 0.28f),
+                ambientColor = module.ink.copy(alpha = if (dark) 0.35f else 0.16f),
+                spotColor = module.ink.copy(alpha = if (dark) 0.40f else 0.22f),
             )
             .clip(shape)
-            .background(TileGreen)
+            .background(surface)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(
@@ -280,24 +291,24 @@ private fun BudgetBanner(
                 Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(TileChip),
+                    .background(chip),
                 contentAlignment = Alignment.Center,
             ) {
-                ModuleGlyph(module.icon, TileCream, Modifier.size(28.dp))
+                ModuleGlyph(module.icon, ink, Modifier.size(28.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     module.label,
                     style = MaterialTheme.typography.titleLarge,
-                    color = TileCream,
+                    color = ink,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     summary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TileCream.copy(alpha = 0.72f),
+                    color = subInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -306,13 +317,13 @@ private fun BudgetBanner(
                 Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(TileChip),
+                    .background(chip),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     "›",
                     style = MaterialTheme.typography.titleMedium,
-                    color = TileCream.copy(alpha = 0.76f),
+                    color = ink.copy(alpha = 0.74f),
                     fontWeight = FontWeight.Bold,
                 )
             }

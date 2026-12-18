@@ -1672,3 +1672,33 @@ ReadWritePaths=/opt/plantogether
 ### 依赖变化
 
 无。只改 `TripModules.kt` 的配色和版本号。
+
+## 2026-12-18 · 第二十三轮：按用户要求改回柔和纯色多色版
+
+### 起因
+
+第二十二轮把方块统一成墨绿色后，用户发来第二十一轮的浅色截图，说「改回这种」。
+也就是回到**低饱和多色柔和纯色**（薄荷 / 雾蓝 / 淡紫 / 浅玫 / 杏黄 / 豆绿 + 桃子色预算横幅），
+而不是统一墨绿。
+
+### 做了什么
+
+- `TripModules.kt` 从 `693ff65`（第二十一轮）原样恢复：
+  - `TripModule` 重新带上 `surface / ink`（浅色底 + 同系深色墨字）
+  - 六张卡片的柔和纯色与墨色、预算桃子色、`isSystemInDarkTheme()` 深色模式适配全部回来
+  - 布局、尺寸、图标、跳转逻辑不变
+- 版本号升到 `versionCode 20` / `versionName 0.20`
+- 同步更新 README 的「快捷入口」说明和截图引用；第二十二轮的墨绿版本作为历史保留在提交记录里
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle -p android assembleDebug -Pplantogether.defaultBaseUrl=http://114.132.180.202:8080` | BUILD SUCCESSFUL |
+| 版本号 | `versionCode 20` / `versionName 0.20` |
+| `gradle -p android testDebugUnitTest` | 18 个用例全部通过 |
+| 模拟器 API 37 浅色 | 与用户提供的截图一致：六张柔和多色卡片 + 桃子色预算横幅 |
+
+### 依赖变化
+
+无。
