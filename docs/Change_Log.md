@@ -1638,3 +1638,37 @@ ReadWritePaths=/opt/plantogether
 ### 依赖变化
 
 无。只改了 `TripModules.kt` 一处配色/字段和版本号。
+
+## 2026-12-18 · 第二十二轮：所有快捷方块统一墨绿色底
+
+### 起因
+
+用户反馈：以浅色背景为例，所有方块都用那个墨绿色当底色——不要再每张一个颜色。
+
+### 做了什么（`TripModules.kt`）
+
+- 去掉 `TripModule` 的 `surface / ink` 字段和整套多色配色表，改成三个统一常量：
+  - `TileGreen = #0E5E5A`（上一版「行程」卡片用的那个墨绿色）
+  - `TileCream = #F7FAF4`（暖白文字 / 图标）
+  - `TileChip = 12% 白`（图标、箭头背后的半透明小瓷片）
+- **六张等大的快捷入口方块 + 预算通栏横幅全部用同一个墨绿色底**，没有渐变、没有光圈；
+  图标、标题用暖白，摘要用 72% 暖白；未读小圆点用暖杏色 `#FFD28C`
+- 投影也统一换成墨绿色的低透明度，8dp 轻轻浮起
+- 不再按深浅主题换卡片颜色：深色模式下仍是同一套墨绿底 + 暖白字（仅页面背景按主题变暗）
+- 布局、尺寸、图标、点击跳转逻辑完全没变（一屏仍可见全部六张卡片）
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle -p android assembleDebug -Pplantogether.defaultBaseUrl=http://114.132.180.202:8080` | BUILD SUCCESSFUL |
+| 版本号 | `versionCode 19` / `versionName 0.19` |
+| `gradle -p android testDebugUnitTest` | 18 个用例全部通过 |
+| 模拟器 API 37 浅色 | 六个方块 + 预算横幅均为同一墨绿色 `#0E5E5A`，暖白标题/摘要/图标清晰 |
+| 模拟器 API 37 深色 | 墨绿卡片 + 暖白字仍正常可读 |
+
+截图：`.tools\shots\ui-overview-green.png`、`ui-overview-green-bottom.png`、`ui-overview-green-dark.png`。
+
+### 依赖变化
+
+无。只改 `TripModules.kt` 的配色和版本号。
