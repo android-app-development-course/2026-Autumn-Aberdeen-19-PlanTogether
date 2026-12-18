@@ -1740,3 +1740,48 @@ ReadWritePaths=/opt/plantogether
 ### 依赖变化
 
 无。只新增 `CityLandmarks.kt` 及测试，改了 `TripDetailScreen.kt`、版本号、README。
+
+## 2026-12-18 · 第二十五轮：城市地标小景扩到 17 城
+
+### 起因
+
+用户问「可以再多一些城市吗」。首批 7 城（杭州、北京、上海、广州、西安、武汉、成都）不变，
+继续按「有明确城市标志才画、小地方不硬凑」的白名单原则新增 10 城。
+
+### 新增的 10 个城市（`CityLandmarks.kt`）
+
+| 城市 | 地标小景 | 可选别名 / 拼音 |
+|---|---|---|
+| 重庆 | 洪崖洞层叠吊脚楼、暖色灯窗、明月星星 | 重庆 / chongqing / 洪崖洞 |
+| 天津 | 天津之眼摩天轮、海河桥拱、A 字支架 | 天津 / tianjin / 天津之眼 / 津门 |
+| 南京 | 明城墙垛口、重檐城楼、秦淮画舫、梅花 | 南京 / nanjing / 金陵 / 夫子庙 / 秦淮河 |
+| 苏州 | 粉墙黛瓦、园林月洞门、亭子与竹 | 苏州 / suzhou / 姑苏 / 拙政园 / 虎丘 |
+| 长沙 | 爱晚亭朱柱重檐、枫叶、灯笼 | 长沙 / changsha / 星城 / 爱晚亭 / 岳麓山 |
+| 哈尔滨 | 圣索菲亚教堂洋葱顶、十字架、拱窗 | 哈尔滨 / harbin / 冰城 / 圣索菲亚 / 索菲亚教堂 |
+| 青岛 | 栈桥回澜阁、海鸥、海浪 | 青岛 / qingdao / 岛城 / 栈桥 / 五四广场 |
+| 厦门 | 世茂双子帆塔、小帆船 | 厦门 / xiamen / 鹭岛 / 鼓浪屿 / 世茂海峡 |
+| 桂林 | 漓江象鼻山、水月洞、竹筏 | 桂林 / guilin / 象鼻山 / 漓江 |
+| 拉萨 | 红山布达拉宫：白宫两翼、红宫、金顶、之字石阶 | 拉萨 / lhasa / 布达拉宫 / 日光城 |
+
+- 新增暖珊瑚色 `ArtCoral`，画朱漆柱、红宫等暖色细节；继续只用 Canvas 手绘，没有新依赖
+- 统一带夕阳/光晕 + 水面或地面线条的小景语言；画幅仍为 82dp × 80dp 的右上角留白
+- `CityLandmarkArt` / `landmarkForDestination` / `TripHeader` 布局逻辑未变
+- 在 `CityLandmarksTest.kt` 新增两个测试：第二批次城市名与拼音映射、别名（如洪崖洞、
+  天津之眼、姑苏、鹭岛、布达拉宫、象鼻山）能命中正确枚举
+- 版本号升到 `versionCode 22` / `versionName 0.22`；README 城市清单同步更新
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle -p android testDebugUnitTest assembleDebug`（带默认 baseUrl） | BUILD SUCCESSFUL，无编译警告 |
+| 单元测试 | 24 个全部通过（原 22 + 新增 2） |
+| 设备版本 | `versionCode=22` / `versionName=0.22` |
+| 模拟器 API 37 实机 | 重庆、天津、南京、苏州、长沙、哈尔滨、青岛、厦门、桂林、拉萨 10 城逐张预览正常 |
+| 回归 | 首批 7 城与「莫干山不画」未受影响；临时预览行程 id=5 已删除，demo 账号仍是原 2 个行程 |
+
+截图：`.tools\shots\lm2-sheet.png`（十城联络表）；各城原图 `lm2-chongqing.png` 等；放大细节 `lm2-guilin-crop.png`、`lm2-lhasa-crop.png`。
+
+### 依赖变化
+
+无。仅改 `CityLandmarks.kt`、`CityLandmarksTest.kt`、版本号、README、Change_Log。

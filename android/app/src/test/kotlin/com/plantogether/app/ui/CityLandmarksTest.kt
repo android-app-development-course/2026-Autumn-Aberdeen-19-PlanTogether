@@ -33,6 +33,40 @@ class CityLandmarksTest {
     }
 
     @Test
+    fun `second batch of landmark cities maps by city name and pinyin`() {
+        val cases = listOf(
+            Triple("重庆", "chongqing", CityLandmark.Hongyadong),
+            Triple("天津", "tianjin", CityLandmark.TianjinEye),
+            Triple("南京", "nanjing", CityLandmark.NanjingCityWall),
+            Triple("苏州", "suzhou", CityLandmark.SuzhouGarden),
+            Triple("长沙", "changsha", CityLandmark.AiwanPavilion),
+            Triple("哈尔滨", "harbin", CityLandmark.SaintSophia),
+            Triple("青岛", "qingdao", CityLandmark.ZhanqiaoPavilion),
+            Triple("厦门", "xiamen", CityLandmark.XiamenTwinSails),
+            Triple("桂林", "guilin", CityLandmark.ElephantTrunkHill),
+            Triple("拉萨", "lhasa", CityLandmark.PotalaPalace),
+        )
+        for ((cn, pinyin, expected) in cases) {
+            assertEquals(expected, landmarkForDestination(cn))
+            assertEquals(expected, landmarkForDestination("周末去${cn}（Demo）"))
+            assertEquals(expected, landmarkForDestination(pinyin))
+        }
+    }
+
+    @Test
+    fun `second batch aliases cover nicknames and landmarks`() {
+        assertEquals(CityLandmark.Hongyadong, landmarkForDestination("洪崖洞"))
+        assertEquals(CityLandmark.NanjingCityWall, landmarkForDestination("金陵"))
+        assertEquals(CityLandmark.SuzhouGarden, landmarkForDestination("姑苏"))
+        assertEquals(CityLandmark.AiwanPavilion, landmarkForDestination("岳麓山"))
+        assertEquals(CityLandmark.SaintSophia, landmarkForDestination("索菲亚教堂"))
+        assertEquals(CityLandmark.ZhanqiaoPavilion, landmarkForDestination("栈桥"))
+        assertEquals(CityLandmark.XiamenTwinSails, landmarkForDestination("鼓浪屿"))
+        assertEquals(CityLandmark.ElephantTrunkHill, landmarkForDestination("漓江"))
+        assertEquals(CityLandmark.PotalaPalace, landmarkForDestination("布达拉宫"))
+    }
+
+    @Test
     fun `small places without an agreed landmark stay clean`() {
         assertNull(landmarkForDestination("莫干山"))
         assertNull(landmarkForDestination("千岛湖"))

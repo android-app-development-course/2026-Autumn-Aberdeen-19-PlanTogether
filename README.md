@@ -263,12 +263,23 @@ powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
 常见手机上一屏就能看全六张卡片，下面的预算横幅提示还可继续下滑。
 截图：`.tools\shots\ui-overview-soft.png`、`ui-overview-soft-bottom.png`。
 
-### 行程封面 · 城市地标小景（第二十四轮）
+### 行程封面 · 城市地标小景（第二十四轮首批 7 城，第二十五轮扩到 17 城）
 
 - 行程主页顶部封面卡右上角：目的地命中白名单时，在留白处画一组 Canvas 手绘小景
   - 杭州 → 西湖：夕阳光晕、垂柳、飞鸟、雷峰塔、断桥、水纹、荷叶与荷花
   - 北京 → 天坛祈年殿；上海 → 东方明珠与天际线；广州 → 广州塔（小蛮腰）
   - 西安 → 大雁塔与城墙；武汉 → 黄鹤楼与蛇山江水；成都 → 熊猫与竹子
+  - 第二十五轮新增：
+    - 重庆 → 洪崖洞吊脚楼灯火与一轮明月
+    - 天津 → 永乐桥上的天津之眼摩天轮
+    - 南京 → 明城墙、城楼、秦淮画舫与梅花
+    - 苏州 → 粉墙黛瓦的园林月洞门
+    - 长沙 → 爱晚亭与飘落的枫叶
+    - 哈尔滨 → 圣索菲亚教堂的洋葱顶
+    - 青岛 → 栈桥尽头的回澜阁与海鸥
+    - 厦门 → 世茂双子帆塔与帆船
+    - 桂林 → 漓江边的象鼻山与水月洞
+    - 拉萨 → 红山上的布达拉宫
 - 用小景占用封面右上角的留白，不挡标题、日期和人数/角色胶囊；
   人数较多换行时胶囊用 FlowRow 自动换行
 - **只给有明确标志的大城市画**：小地方（莫干山、千岛湖、乌镇等）和未收录的城市
@@ -277,7 +288,8 @@ powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
   英文拼音按整词（`xi'an` / `xian` 可匹配，`xianggang` 不会误中 `xian`）
 - 新增城市：在 `CityLandmark` 枚举加一项、在 `aliases` 加别名、写一个 `drawXxx()` 函数即可
 
-截图：`.tools\shots\ui-lm-final-hangzhou.png`（杭州 Demo）；七城预览在 `.tools\shots\lm-*.png`。
+截图：`.tools\shots\ui-lm-final-hangzhou.png`（杭州 Demo）；首批七城预览在 `.tools\shots\lm-*.png`，
+第二十五轮十城预览在 `.tools\shots\lm2-sheet.png` 与 `lm2-*.png`。
 
 ### 地图选点（第十一轮，第十二轮修好拖动）
 - ✅ 在地点编辑器里点「在地图上选点 ›」，拖动地图把红色准星对准地方，坐标自动回填（保留 5 位小数）
