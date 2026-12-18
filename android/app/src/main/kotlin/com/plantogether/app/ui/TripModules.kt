@@ -3,6 +3,7 @@ package com.plantogether.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +28,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,16 +44,18 @@ import com.plantogether.app.data.DecisionResponse
 import com.plantogether.app.data.LinkResponse
 import com.plantogether.app.data.PlaceResponse
 import com.plantogether.app.data.TripResponse
-import com.plantogether.app.ui.theme.BrandColors
 
 /**
  * 行程主页的「快捷入口」。
  *
  * 以前七个功能挤在顶部一条横滑的胶囊页签里，一屏只能看到五六个。
  * 现在行程主页只放行程封面 + 大卡片：
- *   - 六张等大的彩色方块（2 列 × 3 行）：行程 / 地图 / 链接 / 讨论 / 投票 / 清单
+ *   - 六张等大的柔和纯色方块（2 列 × 3 行）：行程 / 地图 / 链接 / 讨论 / 投票 / 清单
  *   - 「预算」用同色系的通栏横幅，正好凑齐整屏的节奏（也避免 7 张放成 2 列时落单）
  * 点任意一张卡片，才进入对应功能的完整界面，顶栏会换成该功能标题 + 「‹ 总览」。
+ *
+ * 配色没有用渐变或高饱和色，而是低饱和的浅色底 + 深色同系墨色（像便签纸）：
+ * 看久了不刺眼，文字和图标对比度也够。深色模式下自动换成「深底 + 浅墨色」。
  */
 enum class TripModuleIcon { Route, Map, Link, Chat, Vote, Checklist, Budget }
 
@@ -61,22 +63,24 @@ data class TripModule(
     val index: Int,
     val label: String,
     val icon: TripModuleIcon,
-    val start: Color,
-    val end: Color,
+    /** 浅色模式下的柔和纯色底。 */
+    val surface: Color,
+    /** 同时用作浅色模式的文字/图标色，以及深色模式的底色基底。 */
+    val ink: Color,
 )
 
 /** index 与以前 tripTabs 的下标一一对应，未读映射不用改。 */
 private val shortcutModules = listOf(
-    TripModule(0, "行程", TripModuleIcon.Route, Color(0xFF1C9A91), Color(0xFF0A5C63)),
-    TripModule(1, "地图", TripModuleIcon.Map, Color(0xFF4A8CF0), Color(0xFF2454B8)),
-    TripModule(2, "链接", TripModuleIcon.Link, Color(0xFF8666E0), Color(0xFF5737B5)),
-    TripModule(3, "讨论", TripModuleIcon.Chat, Color(0xFFE06587), Color(0xFFAD3458)),
-    TripModule(4, "投票", TripModuleIcon.Vote, Color(0xFFDCA032), Color(0xFFA86712)),
-    TripModule(5, "清单", TripModuleIcon.Checklist, Color(0xFF38B383), Color(0xFF147A57)),
+    TripModule(0, "行程", TripModuleIcon.Route, Color(0xFFD6EFE8), Color(0xFF0E5E5A)),
+    TripModule(1, "地图", TripModuleIcon.Map, Color(0xFFDCE8FB), Color(0xFF2753A3)),
+    TripModule(2, "链接", TripModuleIcon.Link, Color(0xFFE9E1F9), Color(0xFF5537A8)),
+    TripModule(3, "讨论", TripModuleIcon.Chat, Color(0xFFF8DFE6), Color(0xFF9A3050)),
+    TripModule(4, "投票", TripModuleIcon.Vote, Color(0xFFFAEDD4), Color(0xFF8A5A10)),
+    TripModule(5, "清单", TripModuleIcon.Checklist, Color(0xFFD8F0E0), Color(0xFF17694C)),
 )
 
 private val budgetModule =
-    TripModule(6, "预算", TripModuleIcon.Budget, Color(0xFFE07A58), Color(0xFFA8452C))
+    TripModule(6, "预算", TripModuleIcon.Budget, Color(0xFFFBE4D9), Color(0xFF96432A))
 
 @Composable
 fun TripModuleOverview(
@@ -175,45 +179,50 @@ private fun TripModuleTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(28.dp)
+    val dark = isSystemInDarkTheme()
+    // 浅色：柔和浅底 + 深墨字；深色：把深墨色按透明度叠在暗底上当底，浅底反过来当字色
+    val surface = if (dark) module.ink.copy(alpha = 0.26f) else module.surface
+    val ink = if (dark) module.surface else module.ink
+    val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
+    val subInk = ink.copy(alpha = if (dark) 0.76f else 0.68f)
     Box(
         modifier = modifier
             // 比正方形略扁一点，像参考图里的大方块；常见手机上一屏刚好放得下 6 张
             .aspectRatio(1.2f)
             .shadow(
-                elevation = 10.dp,
+                elevation = 8.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = module.end.copy(alpha = 0.30f),
-                spotColor = module.end.copy(alpha = 0.38f),
+                ambientColor = module.ink.copy(alpha = if (dark) 0.35f else 0.16f),
+                spotColor = module.ink.copy(alpha = if (dark) 0.40f else 0.22f),
             )
             .clip(shape)
-            .background(Brush.linearGradient(listOf(module.start, module.end)))
+            .background(surface)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        ModuleBackdrop(Modifier.matchParentSize())
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(13.dp))
-                        .background(Color.White.copy(alpha = 0.18f)),
+                        .background(chip),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ModuleGlyph(module.icon, Color.White, Modifier.size(24.dp))
+                    ModuleGlyph(module.icon, ink, Modifier.size(24.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.16f)),
+                        .background(chip),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         "›",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.94f),
+                        color = ink.copy(alpha = 0.74f),
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -223,7 +232,7 @@ private fun TripModuleTile(
                 Text(
                     module.label,
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = ink,
                     fontWeight = FontWeight.Bold,
                 )
                 if (hasUpdate) {
@@ -231,7 +240,7 @@ private fun TripModuleTile(
                     Box(
                         Modifier
                             .size(8.dp)
-                            .background(BrandColors.Sun, CircleShape),
+                            .background(MaterialTheme.colorScheme.secondary, CircleShape),
                     )
                 }
             }
@@ -239,7 +248,7 @@ private fun TripModuleTile(
             Text(
                 summary,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.82f),
+                color = subInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -254,22 +263,26 @@ private fun BudgetBanner(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(28.dp)
+    val dark = isSystemInDarkTheme()
+    val surface = if (dark) module.ink.copy(alpha = 0.26f) else module.surface
+    val ink = if (dark) module.surface else module.ink
+    val chip = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
+    val subInk = ink.copy(alpha = if (dark) 0.76f else 0.68f)
     Box(
         Modifier
             .fillMaxWidth()
             .height(100.dp)
             .shadow(
-                elevation = 10.dp,
+                elevation = 8.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = module.end.copy(alpha = 0.32f),
-                spotColor = module.end.copy(alpha = 0.38f),
+                ambientColor = module.ink.copy(alpha = if (dark) 0.35f else 0.16f),
+                spotColor = module.ink.copy(alpha = if (dark) 0.40f else 0.22f),
             )
             .clip(shape)
-            .background(Brush.linearGradient(listOf(module.start, module.end)))
+            .background(surface)
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        ModuleBackdrop(Modifier.matchParentSize())
         Row(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -278,24 +291,24 @@ private fun BudgetBanner(
                 Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(15.dp))
-                    .background(Color.White.copy(alpha = 0.18f)),
+                    .background(chip),
                 contentAlignment = Alignment.Center,
             ) {
-                ModuleGlyph(module.icon, Color.White, Modifier.size(28.dp))
+                ModuleGlyph(module.icon, ink, Modifier.size(28.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     module.label,
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                    color = ink,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     summary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.84f),
+                    color = subInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -304,37 +317,17 @@ private fun BudgetBanner(
                 Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f)),
+                    .background(chip),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     "›",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White.copy(alpha = 0.94f),
+                    color = ink.copy(alpha = 0.74f),
                     fontWeight = FontWeight.Bold,
                 )
             }
         }
-    }
-}
-
-/** 卡片背景上的两团柔光，让渐变看起来有光影而不是纯色块。 */
-@Composable
-private fun ModuleBackdrop(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val base = minOf(w, h)
-        drawCircle(
-            color = Color.White.copy(alpha = 0.10f),
-            radius = base * 0.62f,
-            center = Offset(w * 0.96f, h * 0.03f),
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.06f),
-            radius = base * 0.46f,
-            center = Offset(w * 0.04f, h * 1.02f),
-        )
     }
 }
 

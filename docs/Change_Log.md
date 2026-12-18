@@ -1598,3 +1598,43 @@ ReadWritePaths=/opt/plantogether
   8 张同尺寸方块，可以再加一张「成员与邀请」卡片（本轮未加，保持用户说的「六个」）。
 - 功能页内不再显示「成员 / 更多」；需要邀请成员、导出、编辑行程信息或查看成员时，先点「‹ 总览」。
   刷新不受影响，功能页内仍可下拉刷新或从总览的「更多」里点刷新。
+
+## 2026-12-18 · 第二十一轮：快捷入口改成柔和纯色
+
+### 起因
+
+用户看完第二十轮后反馈：大色块可以，但想要**柔和纯色**——不要高饱和渐变和装饰光圈。
+
+### 做了什么（`TripModules.kt`）
+
+- 六张卡片从「高饱和渐变 + 两团白色光圈」改成**低饱和柔和纯色便签风**：
+  - 行程 薄荷 `#D6EFE8` / 墨 `#0E5E5A`
+  - 地图 雾蓝 `#DCE8FB` / 墨 `#2753A3`
+  - 链接 淡紫 `#E9E1F9` / 墨 `#5537A8`
+  - 讨论 浅玫 `#F8DFE6` / 墨 `#9A3050`
+  - 投票 杏黄 `#FAEDD4` / 墨 `#8A5A10`
+  - 清单 豆绿 `#D8F0E0` / 墨 `#17694C`
+  - 预算 柔和桃 `#FBE4D9` / 墨 `#96432A`（通栏横幅同样改纯色）
+- 全部去掉 `Brush.linearGradient` 和 `ModuleBackdrop`（白光圈）：卡片就是一块干净的纯色
+- 文字、图标、右上角箭头改用同系深色「墨色」，图标和箭头放在半透明白色小瓷片里；
+  摘要文字透明度调到 68%，在浅底上依然看得清
+- 投影从 10dp 收到 8dp，阴影颜色也换成同系墨色的低透明度，整体更轻
+- 深色模式自动适配：底色用「墨色 26% 叠在暗底上」，文字换成浅色同系墨；
+  未读小圆点改用主题的 secondary，深浅两种主题都看得见
+- `TripModule` 的 `start / end` 字段换成语义更清楚的 `surface / ink`
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle -p android assembleDebug -Pplantogether.defaultBaseUrl=http://114.132.180.202:8080` | BUILD SUCCESSFUL |
+| 版本号 | `versionCode 18` / `versionName 0.18` |
+| `gradle -p android testDebugUnitTest` | 18 个用例全部通过 |
+| 模拟器 API 37 浅色 | 六张柔和纯色卡片 + 预算横幅正常；一屏仍能看全六个入口 |
+| 模拟器 API 37 深色 | 卡片变成深色同系底 + 浅墨字，标题/摘要可读 |
+
+截图：`.tools\shots\ui-overview-soft.png`、`ui-overview-soft-bottom.png`、`ui-overview-soft-dark.png`。
+
+### 依赖变化
+
+无。只改了 `TripModules.kt` 一处配色/字段和版本号。
