@@ -4,11 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -24,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plantogether.app.data.TripRequest
@@ -67,13 +73,19 @@ fun CreateTripScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
-            TextButton(
-                onClick = { viewModel.resetCreateState(); onDone() },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-            ) { Text("‹ 返回", style = MaterialTheme.typography.labelLarge) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { viewModel.resetCreateState(); onDone() },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                ) { Text("‹ 返回", style = MaterialTheme.typography.labelLarge) }
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                BrandMark(size = 36, contentDescription = null)
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 "新建行程",
@@ -166,10 +178,11 @@ fun CreateTripScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            Button(
+            PrimaryButton(
+                text = "创建行程",
                 onClick = {
                     tried = true
-                    if (!canSubmit) return@Button
+                    if (!canSubmit || loading) return@PrimaryButton
                     viewModel.createTrip(
                         TripRequest(
                             title = title.trim(),
@@ -182,13 +195,9 @@ fun CreateTripScreen(
                     )
                 },
                 enabled = !loading,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-            ) {
-                Text(if (loading) "创建中…" else "创建行程", style = MaterialTheme.typography.titleSmall)
-            }
+                loading = loading,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(24.dp))
         }
     }

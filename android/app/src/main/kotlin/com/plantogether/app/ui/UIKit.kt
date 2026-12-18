@@ -1,5 +1,6 @@
 package com.plantogether.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,10 +24,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.CircularProgressIndicator
+import com.plantogether.app.R
+import com.plantogether.app.ui.theme.BrandColors
 
 /**
  * 全 App 的小组件库。
@@ -51,12 +61,109 @@ fun AppCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // 很轻的一层投影：让白卡片从暖米色纸底上「浮」起来，但不要重到像弹窗
+            .shadow(
+                elevation = 2.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color(0x16084B53),
+                spotColor = Color(0x22084B53),
+            )
             .clip(shape)
             .background(container)
             .border(1.dp, borderColor, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         content = content,
     )
+}
+
+/**
+ * 品牌标志（圆角方块 + 路线图钉）。启动页、登录页用大号；其它地方别到处都是。
+ * 传 contentDescription = null 时表示纯装饰（旁边已经有文字说明）。
+ */
+@Composable
+fun BrandMark(
+    modifier: Modifier = Modifier,
+    size: Int = 44,
+    contentDescription: String? = "PlanTogether 标志",
+) {
+    Image(
+        painter = painterResource(R.drawable.ic_brand_mark),
+        contentDescription = contentDescription,
+        modifier = modifier.size(size.dp),
+    )
+}
+
+/** 透明底的白色路线图钉，只放在青绿/深色底上。 */
+@Composable
+fun BrandPin(
+    modifier: Modifier = Modifier,
+    size: Int = 34,
+) {
+    Image(
+        painter = painterResource(R.drawable.ic_brand_pin),
+        contentDescription = null,
+        modifier = modifier.size(size.dp),
+    )
+}
+
+/**
+ * 全 App 统一的主按钮：青绿渐变 + 细软投影 + 54dp 高 + 18dp 圆角。
+ * 比 Material 默认 Button 多一点点层次，同时保留禁用态和加载态。
+ */
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+) {
+    val shape = MaterialTheme.shapes.medium
+    val active = enabled || loading
+    val brush = if (active) {
+        Brush.horizontalGradient(listOf(BrandColors.TealLight, BrandColors.Teal))
+    } else {
+        Brush.horizontalGradient(
+            listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant),
+        )
+    }
+    Box(
+        modifier = modifier
+            .height(54.dp)
+            .shadow(
+                elevation = if (active) 8.dp else 0.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = BrandColors.Teal.copy(alpha = 0.30f),
+                spotColor = BrandColors.Teal.copy(alpha = 0.40f),
+            )
+            .clip(shape)
+            .background(brush)
+            .clickable(
+                enabled = enabled && !loading,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.4.dp,
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.25f),
+            )
+        } else {
+            Text(
+                text,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp,
+            )
+        }
+    }
 }
 
 /** 胶囊标签。用于「创建者」「3 天」「未读」这类短状态。 */
@@ -154,11 +261,23 @@ fun EmptyState(
                 if (icon != null) {
                     Box(
                         Modifier
-                            .size(56.dp)
-                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                            .size(60.dp)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    ),
+                                ),
+                                CircleShape,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(icon, style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            icon,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -166,6 +285,7 @@ fun EmptyState(
                     title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
                 )
                 if (hint != null) {
                     Spacer(Modifier.height(6.dp))
@@ -173,6 +293,7 @@ fun EmptyState(
                         hint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -207,7 +328,10 @@ fun DestinationBadge(
     Box(
         modifier
             .size(size.dp)
-            .background(tint, RoundedCornerShape((size * 0.32f).dp)),
+            .background(
+                Brush.linearGradient(listOf(tint, tint.copy(alpha = tint.alpha * 0.58f))),
+                RoundedCornerShape((size * 0.32f).dp),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(

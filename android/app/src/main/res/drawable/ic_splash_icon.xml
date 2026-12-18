@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ 系统启动画面的图标。
+  系统会把这张图标裁成一个圆，所以这里直接画成「青绿渐变圆形徽章」，
+  里面按比例缩小图钉，避免被圆边裁掉。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M54,2 a52,52 0 1,0 0.01,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="12"
+                android:startY="4"
+                android:endX="96"
+                android:endY="104">
+                <item android:offset="0" android:color="#FF21968C" />
+                <item android:offset="0.55" android:color="#FF0F6E6E" />
+                <item android:offset="1" android:color="#FF084B53" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group>
+        <clip-path android:pathData="M54,2 a52,52 0 1,0 0.01,0 Z" />
+        <path
+            android:fillColor="#1FFFFFFF"
+            android:pathData="M92,4 a36,36 0 1,1 -72,0 a36,36 0 1,1 72,0 Z" />
+        <path
+            android:fillColor="#12FFFFFF"
+            android:pathData="M8,108 a38,38 0 1,1 -76,0 a38,38 0 1,1 76,0 Z" />
+    </group>
+    <group
+        android:scaleX="0.74"
+        android:scaleY="0.74"
+        android:pivotX="54"
+        android:pivotY="54">
+        <group android:translateY="2.2">
+            <path
+                android:fillColor="#26000000"
+                android:pathData="M54,19 C69.9,19 82.5,31.4 82.5,47 C82.5,64.8 66.8,80.2 54,93 C41.2,80.2 25.5,64.8 25.5,47 C25.5,31.4 38.1,19 54,19 Z" />
+        </group>
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,19 C69.9,19 82.5,31.4 82.5,47 C82.5,64.8 66.8,80.2 54,93 C41.2,80.2 25.5,64.8 25.5,47 C25.5,31.4 38.1,19 54,19 Z" />
+        <path
+            android:fillColor="#FF0B5B60"
+            android:pathData="M37.4,46.5 a16.6,16.6 0 1,0 33.2,0 a16.6,16.6 0 1,0 -33.2,0 Z" />
+        <path
+            android:pathData="M46.8,52 C51.5,42.5 56.5,50.5 61.2,40.8"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M43.9,52 a2.9,2.9 0 1,0 5.8,0 a2.9,2.9 0 1,0 -5.8,0 Z" />
+        <path
+            android:fillColor="#FFFFD28C"
+            android:pathData="M58,40.8 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 Z" />
+    </group>
+</vector>

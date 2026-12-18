@@ -1,12 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PlanTogether 品牌标志（透明底）：
+  一个白色地图图钉，钉头里是一条从起点走到终点的路线，
+  终点用暖杏色点亮——「把想去的地方，一起走成一条路」。
+
+  前景整体缩到 0.84，保证落在自适应图标 66dp 的安全区内。
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,28c-10.5,0 -19,8.5 -19,19 0,14 19,33 19,33s19,-19 19,-33c0,-10.5 -8.5,-19 -19,-19z" />
-    <path
-        android:fillColor="#1E88E5"
-        android:pathData="M54,39m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+    <group
+        android:scaleX="0.84"
+        android:scaleY="0.84"
+        android:pivotX="54"
+        android:pivotY="54">
+        <!-- 图钉底下一点点柔和的影子，让白色钉身有悬浮感 -->
+        <group android:translateY="2.2">
+            <path
+                android:fillColor="#26000000"
+                android:pathData="M54,19 C69.9,19 82.5,31.4 82.5,47 C82.5,64.8 66.8,80.2 54,93 C41.2,80.2 25.5,64.8 25.5,47 C25.5,31.4 38.1,19 54,19 Z" />
+        </group>
+        <!-- 白色地图图钉 -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,19 C69.9,19 82.5,31.4 82.5,47 C82.5,64.8 66.8,80.2 54,93 C41.2,80.2 25.5,64.8 25.5,47 C25.5,31.4 38.1,19 54,19 Z" />
+        <!-- 钉头里的深色圆，路线的「底」 -->
+        <path
+            android:fillColor="#FF0B5B60"
+            android:pathData="M37.4,46.5 a16.6,16.6 0 1,0 33.2,0 a16.6,16.6 0 1,0 -33.2,0 Z" />
+        <!-- 一条从起点弯向终点的路线 -->
+        <path
+            android:pathData="M46.8,52 C51.5,42.5 56.5,50.5 61.2,40.8"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <!-- 起点：白色圆点 -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M43.9,52 a2.9,2.9 0 1,0 5.8,0 a2.9,2.9 0 1,0 -5.8,0 Z" />
+        <!-- 终点：暖杏色圆点 -->
+        <path
+            android:fillColor="#FFFFD28C"
+            android:pathData="M58,40.8 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 Z" />
+    </group>
 </vector>

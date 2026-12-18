@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 透明底的白色路线图钉：放在深色/青绿渐变底上时使用 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,19 C69.9,19 82.5,31.4 82.5,47 C82.5,64.8 66.8,80.2 54,93 C41.2,80.2 25.5,64.8 25.5,47 C25.5,31.4 38.1,19 54,19 Z" />
+    <path
+        android:fillColor="#FF0B5B60"
+        android:pathData="M37.4,46.5 a16.6,16.6 0 1,0 33.2,0 a16.6,16.6 0 1,0 -33.2,0 Z" />
+    <path
+        android:pathData="M46.8,52 C51.5,42.5 56.5,50.5 61.2,40.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43.9,52 a2.9,2.9 0 1,0 5.8,0 a2.9,2.9 0 1,0 -5.8,0 Z" />
+    <path
+        android:fillColor="#FFFFD28C"
+        android:pathData="M58,40.8 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0 Z" />
+</vector>

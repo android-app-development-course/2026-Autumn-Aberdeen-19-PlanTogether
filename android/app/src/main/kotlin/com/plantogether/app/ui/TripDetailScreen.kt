@@ -4,12 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +21,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,8 +58,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +82,8 @@ import com.plantogether.app.data.ActivityResponse
 import com.plantogether.app.data.MemberResponse
 import com.plantogether.app.data.TripRequest
 import com.plantogether.app.data.TripResponse
+import com.plantogether.app.ui.theme.BrandColors
+import com.plantogether.app.ui.theme.BrandHeroBrush
 
 private val tripTabs = listOf("行程", "地图", "链接", "讨论", "投票", "清单", "预算")
 
@@ -221,30 +237,46 @@ fun TripDetailScreen(
                 onShowActivity = { showMembers = true },
             )
 
-            PrimaryScrollableTabRow(
-                selectedTabIndex = tab,
-                edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.background,
-                divider = {},
+            // 页签改成可以横滑的胶囊，选中的那个是实心青绿，一眼知道自己在哪一页
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                tripTabs.forEachIndexed { index, label ->
-                    Tab(
-                        selected = tab == index,
+                itemsIndexed(tripTabs) { index, label ->
+                    val selected = tab == index
+                    Surface(
                         onClick = { tab = index },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(label)
-                                if (index in unseenTabs) {
-                                    Spacer(Modifier.width(4.dp))
-                                    Box(
-                                        Modifier
-                                            .size(6.dp)
-                                            .background(MaterialTheme.colorScheme.error, CircleShape),
-                                    )
-                                }
+                        modifier = Modifier.height(38.dp),
+                        shape = CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                            if (index in unseenTabs) {
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(
+                                            if (selected) BrandColors.Sun
+                                            else MaterialTheme.colorScheme.error,
+                                            CircleShape,
+                                        ),
+                                )
                             }
-                        },
-                    )
+                        }
+                    }
                 }
             }
 
@@ -356,17 +388,37 @@ private fun TripHeader(
     onOpenInvite: () -> Unit,
     onShowActivity: () -> Unit,
 ) {
-    // 顶部信息块：目的地色块 + 日期 + 人数，邀请码是其中唯一可点的胶囊
-    AppCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp)) {
+    // 顶部信息块：青绿渐变封面 + 目的地 + 日期 + 人数；邀请码是其中唯一可点的操作
+    val shape = MaterialTheme.shapes.large
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = BrandColors.Teal.copy(alpha = 0.28f),
+                spotColor = BrandColors.Teal.copy(alpha = 0.32f),
+            )
+            .clip(shape)
+            .background(BrandHeroBrush),
+    ) {
+        TripHeaderBackdrop(Modifier.matchParentSize())
+        Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                DestinationBadge(trip?.destination, size = 56)
+                DestinationBadge(
+                    destination = trip?.destination,
+                    size = 58,
+                    tint = Color.White.copy(alpha = 0.17f),
+                    contentColor = Color.White,
+                )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         trip?.destination?.takeIf { it.isNotBlank() } ?: "还没定去哪",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -374,9 +426,9 @@ private fun TripHeader(
                     Text(
                         tripDateRange(trip),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.78f),
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val people = trip?.let {
                             buildString {
@@ -385,9 +437,19 @@ private fun TripHeader(
                             }
                         }
                         if (!people.isNullOrBlank()) {
-                            Pill(people, container = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Pill(
+                                people,
+                                container = Color.White.copy(alpha = 0.16f),
+                                contentColor = Color.White,
+                            )
                         }
-                        trip?.let { Pill(roleLabel(it.role)) }
+                        trip?.let {
+                            Pill(
+                                roleLabel(it.role),
+                                container = Color.White.copy(alpha = 0.16f),
+                                contentColor = Color.White,
+                            )
+                        }
                     }
                 }
             }
@@ -395,50 +457,104 @@ private fun TripHeader(
             val code = trip?.inviteCode
             if (trip?.isOwner == true && !code.isNullOrBlank()) {
                 Spacer(Modifier.height(14.dp))
-                SoftDivider()
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color.White.copy(alpha = 0.16f)),
+                )
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "邀请码",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                    ) {
+                    Column {
+                        Text(
+                            "邀请队友的暗号",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.70f),
+                        )
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             code,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 2.sp,
+                            color = Color.White,
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onOpenInvite) { Text("邀请队友") }
+                    TextButton(
+                        onClick = onOpenInvite,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            "邀请 ›",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
 
             if (newActivityCount > 0) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = MaterialTheme.shapes.small,
+                    shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     modifier = Modifier.clickable(onClick = onShowActivity),
                 ) {
-                    Text(
-                        "有 $newActivityCount 条新动态 ›",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "有 $newActivityCount 条新动态 ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/** 行程封面上的一点装饰：右上柔光 + 一段虚线路线，和首页/启动页同一套语言。 */
+@Composable
+private fun TripHeaderBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            color = Color.White.copy(alpha = 0.07f),
+            radius = h * 0.70f,
+            center = Offset(w * 0.98f, h * 0.02f),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.04f),
+            radius = h * 0.48f,
+            center = Offset(w * 0.04f, h * 1.05f),
+        )
+        val route = Path().apply {
+            moveTo(w * 0.70f, h * 0.12f)
+            cubicTo(w * 0.86f, h * 0.30f, w * 0.72f, h * 0.56f, w * 0.90f, h * 0.80f)
+        }
+        drawPath(
+            path = route,
+            color = Color.White.copy(alpha = 0.15f),
+            style = Stroke(
+                width = 1.6.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 8.dp.toPx())),
+            ),
+        )
     }
 }
 

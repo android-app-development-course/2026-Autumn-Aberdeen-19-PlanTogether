@@ -8,6 +8,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -22,9 +23,9 @@ import androidx.compose.ui.unit.sp
  * 2. 页面底色不用纯白也不用灰，用暖米色；卡片才是白的，这样卡片自己会浮起来，不必靠阴影。
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0F6E6E),
+    primary = BrandColors.Teal,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCDF0EB),
+    primaryContainer = Color(0xFFD2F1EA),
     onPrimaryContainer = Color(0xFF00332F),
 
     secondary = Color(0xFFD2694C),
@@ -97,11 +98,11 @@ private val DarkColors = darkColorScheme(
 
 /** 圆角统一放大：模板里几乎看不到小尖角，卡片都在 20dp 上下。 */
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp),
 )
 
 /**
@@ -112,20 +113,40 @@ private val AppShapes = Shapes(
 private val AppTypography = Typography().run {
     copy(
         displaySmall = displaySmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        titleSmall = titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, lineHeight = 42.sp),
+        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, lineHeight = 38.sp),
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 24.sp),
+        titleSmall = titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp),
         bodyLarge = bodyLarge.copy(lineHeight = 24.sp),
-        bodyMedium = bodyMedium.copy(lineHeight = 21.sp),
-        bodySmall = bodySmall.copy(lineHeight = 18.sp),
+        bodyMedium = bodyMedium.copy(lineHeight = 22.sp),
+        bodySmall = bodySmall.copy(lineHeight = 19.sp),
         labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold),
         labelMedium = labelMedium.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
         labelSmall = labelSmall.copy(letterSpacing = 0.3.sp),
     )
 }
+
+/**
+ * 品牌色板：和 res/values/colors.xml、自适应图标、启动页 Logo 用同一组值。
+ * 页面整体还是走 MaterialTheme；这里只给品牌性很强的几处（启动页、登录页、
+ * 行程头部）取用，别把每个组件都写死成品牌色。
+ */
+object BrandColors {
+    val Teal = Color(0xFF0F6E6E)
+    val TealLight = Color(0xFF21968C)
+    val TealDeep = Color(0xFF084B53)
+    val Sand = Color(0xFFFFFBF3)
+    val Cream = Color(0xFFFFFCF6)
+    val Coral = Color(0xFFD2694C)
+    val Sun = Color(0xFFFFD28C)
+}
+
+/** 行程头部 / 首页头图用的青绿渐变，任何主题下都配白字。 */
+val BrandHeroBrush: Brush = Brush.linearGradient(
+    colors = listOf(BrandColors.TealLight, BrandColors.Teal, BrandColors.TealDeep),
+)
 
 /** 价格用的样式：比正文重，颜色由调用方给（一律 secondary）。 */
 val PriceTextStyle: TextStyle

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1E88E5</color>
+    <!-- 品牌色：深海水青 + 暖米色，和 Compose 里的 Theme.kt 保持一致 -->
+    <color name="brand_teal">#0F6E6E</color>
+    <color name="brand_teal_deep">#084B53</color>
+    <color name="brand_sand">#FFFBF3</color>
+
+    <!-- 冷启动时窗口的底色：浅色模式是暖米色纸底 -->
+    <color name="launch_background">#FFFBF3</color>
 </resources>

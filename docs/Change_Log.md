@@ -1456,3 +1456,87 @@ ReadWritePaths=/opt/plantogether
 - 服务器上还跑着 Caddy（占用 80 端口）和 Hermes agent 进程（约 228MB），
   都不是我们的，没动它们。
 - 高德 Key 仍在对话中公开过，需要用户自行作废重发。
+
+## 2026-12-18 · 第十九轮：品牌 Logo 与「进入界面」重做
+
+### 起因
+
+前十八轮功能已经齐了，但第一眼还是「能用的课程作业」：
+
+- 启动页只有一行 PlanTogether 字 + 一个转圈，没有品牌感；
+- 桌面图标还是模板的蓝底白图钉（`#1E88E5`），和 App 里的青绿设计系统对不上；
+- 登录页只是「绿方块里写个 P」，表单、按钮、页脚都还是默认 Material 长相；
+- 首页/行程详情的信息全靠平铺，没有视觉重心。
+
+这一轮只动外观与进入体验，**不改后端、接口、数据库和业务逻辑**。
+
+### 1. 新品牌标志：路线图钉
+
+「一个白色地图图钉，钉头里一条从起点弯向终点的路线，终点用暖杏色点亮」——
+对应产品名 Plan（路线）+ Together（一起）+ 旅行的目的地。
+
+- `res/drawable/ic_brand_mark.xml`：青绿渐变圆角方块 + 图钉，用于启动页与登录页
+- `res/drawable/ic_brand_pin.xml`：透明底白色图钉，放在青绿渐变头图上
+- `res/drawable/ic_launcher_foreground.xml`：重画的图钉前景（缩到 0.84 落在自适应图标安全区）
+- `res/drawable/ic_launcher_background.xml`：青绿渐变 + 柔光
+- `res/drawable/ic_launcher_monochrome.xml`：Android 13+ 主题图标用的单色图钉
+- `res/drawable/ic_splash_icon.xml`：Android 12+ 系统启动画面专用圆形徽章（避免被系统圆边裁掉）
+
+### 2. 启动 / 进入界面
+
+- **冷启动窗口**：`values/themes.xml` 与 `values-night/themes.xml` 把 `windowBackground`
+  换成暖米色底 + 居中 Logo（深色模式换深夜底色），不再白屏一闪
+- **Android 12+ 系统 SplashScreen**：`values-v31` / `values-night-v31` 配好
+  `windowSplashScreenBackground` 与 `windowSplashScreenAnimatedIcon`（圆形徽章）
+- **Compose 启动页重做**（`AppSplash`）：品牌标志带轻微呼吸动效，背后两圈光环；
+  背景用柔光圆 + 虚线路线呼应；下方 `PlanTogether` + 标语 + 细进度环 + 底部 `PLAN · TOGETHER · GO`
+- **登录页重做**（`LoginScreen`）：
+  - 顶部 Logo 74dp + PlanTogether 字标 + 标语，成为「进入界面」的视觉中心
+  - 登录 / 注册改成胶囊分段开关
+  - 密码框加「显示 / 隐藏」切换
+  - 主按钮换成青绿渐变 + 软投影的 `PrimaryButton`
+  - 服务器地址收进安静的胶囊条
+  - 背景加柔光圆和虚线路线；登录、注册、加载、报错逻辑原样保留
+
+### 3. 全 App 的视觉统一
+
+- **Theme.kt**：新增 `BrandColors` / `BrandHeroBrush`；圆角整体放大一档（10/14/18/24/30dp）；
+  标题字重与字号层次收紧，正文行高放宽
+- **UIKit.kt**：
+  - `AppCard` 加一层很轻的暖色投影，白卡片从米色纸底浮起来
+  - `DestinationBadge` 改柔和渐变底
+  - `EmptyState` 图标底改渐变，文字居中
+  - 新增 `BrandMark` / `BrandPin` / `PrimaryButton`
+- **首页（行程列表）**：顶部做成青绿渐变品牌头图（Logo + 字标 + 「更多」胶囊 +
+  大标题 + 名额信息 + 白色「＋ 新建行程」主按钮）；顺手补上 `statusBarsPadding`，
+  标题不再贴着状态栏。行程卡片加角色高亮胶囊与右侧圆形箭头，未读红点保留
+- **行程详情**：顶部行程信息卡换成渐变封面（目的地徽章、日期、人数、邀请码、新动态），
+  页签从下划线 Tab 改成可横滑的胶囊，选中实心青绿；未读圆点在选中页签上换成暖杏色
+- **新建行程**：补 `WindowInsets.safeDrawing` 安全区，顶部加小 Logo，主按钮换 `PrimaryButton`
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle -p android assembleDebug -Pplantogether.defaultBaseUrl=http://114.132.180.202:8080` | BUILD SUCCESSFUL |
+| 版本号 | `versionCode 16` / `versionName 0.16` |
+| `gradle -p android testDebugUnitTest` | 18 个用例全部通过 |
+| 模拟器 API 37 安装新版 | 登录页新 Logo、标题、分段开关、密码显示切换正常 |
+| 用 demo 账号登录 | 行程列表渐变头图、两张行程卡片正常；打开杭州 Demo 详情，渐变封面 + 胶囊页签正常 |
+| 新建行程页 | 安全区/按钮/Logo 正常 |
+| 深色模式 | 登录页、行程列表均正常（渐变头图固定配白字） |
+| 冷启动 | 系统圆形徽章 Splash（Android 12+ 路径）→ Compose Logo 呼吸启动页衔接正常 |
+| 应用信息页图标 | 新圆形青绿图钉徽章正常显示 |
+
+截图在 `.tools\shots\ui-*.png`、`splash3-*.png`（本地验证用，不进源码包）。
+
+### 依赖变化
+
+无新增依赖。图标全部是手写 VectorDrawable，不引入图标库或图片资源。
+
+### 遗留
+
+- 自绘的线条装饰（虚线路线）在小屏或横屏下不会自适应调整构图，但不会遮挡内容；
+- 其它页签（地图 / 链接 / 讨论 / 投票 / 清单 / 预算）沿用第九轮的设计系统，
+  这次共享组件升级会自动继承圆角和投影，但未逐屏重排；
+- launcher icon 需要在真机桌面看最终裁切效果（模拟器是圆形遮罩，已确认正常）。
