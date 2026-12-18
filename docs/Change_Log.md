@@ -1702,3 +1702,41 @@ ReadWritePaths=/opt/plantogether
 ### 依赖变化
 
 无。
+
+## 2026-12-18 · 第二十四轮：行程封面加城市地标小景（杭州·西湖等 7 城）
+
+### 起因
+
+用户希望在行程主页上面的卡片（顶部封面）加一点城市元素：比如杭州就加西湖的元素；
+程序面向短期出行，小地方没有标志性建筑就不加，大城市有标志性建筑可以加。
+
+### 做了什么
+
+- 新增 `CityLandmarks.kt`：`CityLandmark` 白名单 + `landmarkForDestination(destination)` +
+  `CityLandmarkArt(...)`，全部是 Canvas 手绘小景，没有引入图片或新依赖
+  - 杭州 → 西湖：暖金太阳与光晕、垂柳、两只飞鸟、五层雷峰塔、断桥拱、水纹、荷叶、粉色荷花
+  - 北京 → 天坛祈年殿；上海 → 东方明珠与天际线；广州 → 广州塔（小蛮腰）与江水
+  - 西安 → 大雁塔与城墙、飞雁；武汉 → 黄鹤楼与蛇山江水；成都 → 熊猫与竹子
+- `TripDetailScreen.kt` 的 `TripHeader`：右上角留白处放 `CityLandmarkArt`（82dp × 80dp），
+  不挡标题、日期和人数/角色胶囊；胶囊行从 `Row` 换成 `FlowRow`，人多时自动换行
+- 未命中白名单（莫干山、千岛湖、乌镇、空白等）**什么都不画**，保留原来的虚线路线背景
+- 匹配规则：中文别名按包含，英文拼音按整词/去掉空格撇号后精确匹配；
+  `xianggang` 不会因为前缀误中 `xian`
+- 新增 `CityLandmarksTest.kt` 4 个用例覆盖映射、小地方不配图、拼音防误伤
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle -p android testDebugUnitTest assembleDebug`（带默认 baseUrl） | BUILD SUCCESSFUL |
+| 单元测试 | 22 个全部通过（原 18 + 新增 4） |
+| 版本号 | `versionCode 21` / `versionName 0.21` |
+| 模拟器 API 37 实机 | 依次预览杭州/北京/上海/广州/西安/武汉/成都七城小景；莫干山不画，回退虚线 |
+| 布局 | 杭州 Demo 封面人数 2 人 + 创建者胶囊仍单行，小景在右上角不挡字；其它城市同样正常 |
+| 临时数据 | 预览用 scratch 行程 id=4 已 `DELETE`，demo 账号仍只有原 2 个行程 |
+
+截图：`.tools\shots\ui-lm-final-hangzhou.png`；七城预览 `lm-*.png`。
+
+### 依赖变化
+
+无。只新增 `CityLandmarks.kt` 及测试，改了 `TripDetailScreen.kt`、版本号、README。

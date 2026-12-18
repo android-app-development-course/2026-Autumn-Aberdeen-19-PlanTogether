@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -384,6 +386,7 @@ fun TripDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripHeader(
     trip: TripResponse?,
@@ -391,8 +394,11 @@ private fun TripHeader(
     onOpenInvite: () -> Unit,
     onShowActivity: () -> Unit,
 ) {
-    // 顶部信息块：青绿渐变封面 + 目的地 + 日期 + 人数；邀请码是其中唯一可点的操作
+    // 顶部信息块：青绿渐变封面 + 目的地 + 日期 + 人数；邀请码是其中唯一可点的操作。
+    // 遇到有标志性地标的大城市（杭州西湖、北京天坛……），右上角会多一幅手绘小景；
+    // 其余目的地保持原来的留白 + 虚线路线，不硬凑图案。
     val shape = MaterialTheme.shapes.large
+    val landmark = remember(trip?.destination) { landmarkForDestination(trip?.destination) }
     Box(
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -407,7 +413,7 @@ private fun TripHeader(
             .clip(shape)
             .background(BrandHeroBrush),
     ) {
-        TripHeaderBackdrop(Modifier.matchParentSize())
+        TripHeaderBackdrop(Modifier.matchParentSize(), showRoute = landmark == null)
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 DestinationBadge(
@@ -432,7 +438,10 @@ private fun TripHeader(
                         color = Color.White.copy(alpha = 0.78f),
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         val people = trip?.let {
                             buildString {
                                 append("${it.memberCount} 人已加入")
@@ -454,6 +463,15 @@ private fun TripHeader(
                             )
                         }
                     }
+                }
+                if (landmark != null) {
+                    Spacer(Modifier.width(6.dp))
+                    CityLandmarkArt(
+                        landmark = landmark,
+                        modifier = Modifier
+                            .width(82.dp)
+                            .height(80.dp),
+                    )
                 }
             }
 
@@ -529,9 +547,12 @@ private fun TripHeader(
     }
 }
 
-/** 行程封面上的一点装饰：右上柔光 + 一段虚线路线，和首页/启动页同一套语言。 */
+/**
+ * 行程封面上的一点装饰：右上柔光 + 一段虚线路线，和首页/启动页同一套语言。
+ * 有地标插画的城市（[showRoute] = false）不再画虚线路线，把右上角让给小景。
+ */
 @Composable
-private fun TripHeaderBackdrop(modifier: Modifier = Modifier) {
+private fun TripHeaderBackdrop(modifier: Modifier = Modifier, showRoute: Boolean = true) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -545,19 +566,21 @@ private fun TripHeaderBackdrop(modifier: Modifier = Modifier) {
             radius = h * 0.48f,
             center = Offset(w * 0.04f, h * 1.05f),
         )
-        val route = Path().apply {
-            moveTo(w * 0.70f, h * 0.12f)
-            cubicTo(w * 0.86f, h * 0.30f, w * 0.72f, h * 0.56f, w * 0.90f, h * 0.80f)
+        if (showRoute) {
+            val route = Path().apply {
+                moveTo(w * 0.70f, h * 0.12f)
+                cubicTo(w * 0.86f, h * 0.30f, w * 0.72f, h * 0.56f, w * 0.90f, h * 0.80f)
+            }
+            drawPath(
+                path = route,
+                color = Color.White.copy(alpha = 0.15f),
+                style = Stroke(
+                    width = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 8.dp.toPx())),
+                ),
+            )
         }
-        drawPath(
-            path = route,
-            color = Color.White.copy(alpha = 0.15f),
-            style = Stroke(
-                width = 1.6.dp.toPx(),
-                cap = StrokeCap.Round,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 8.dp.toPx())),
-            ),
-        )
     }
 }
 
