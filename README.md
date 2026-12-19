@@ -332,6 +332,18 @@ powershell -ExecutionPolicy Bypass -File scripts\api-smoke.ps1
 模拟器 API 37 逐屏看过概览（顶/底、深色、1.5 倍字号）、地图、行程、预算、投票（含两个确认框）、
 清单（含删除确认）、讨论（含删除确认）和链接页。截图在 `.tools\shots\r27-*.png`。
 
+### 创建行程修复（第二十八轮，0.25）
+
+- **问题**：一个账号成功创建第一个行程后，再点「新建行程」并点「创建行程」会瞬间回到列表，看起来像没反应。
+  服务端没有「一个账号只能创建 1 个行程」的限制，之前创建的行程也不会丢。
+- **根因**：`MainViewModel.createState` 在上一次成功后一直停在 `Success`。再次进入 `CreateTripScreen` 时，
+  `LaunchedEffect(createState)` 立刻收到旧的 `Success` 并调用 `onDone()` 弹栈，新建页刚打开就被自动关掉。
+- **修复**：在 `CreateTripScreen.kt` 消费到 `Success` 后先 `viewModel.resetCreateState()` 再 `onDone()`；
+  同时加 `DisposableEffect`，用系统返回键/手势离开时也清掉上次的状态（包括上一次的报错）。
+- **验证**：用已有 1 个行程的 `tester01` 登录 0.25 APK，连续创建 `FixCheck25`、`FixCheck25B` 两个行程均成功并回到列表；
+  API 确认列表变为 3 个行程，清理临时行程后恢复为原来的 `Hangzhou`。`versionCode 25 / versionName 0.25`，
+  `gradle testDebugUnitTest assembleDebug` BUILD SUCCESSFUL，26 个单元测试全部通过。
+
 ### 地图选点（第十一轮，第十二轮修好拖动）
 - ✅ 在地点编辑器里点「在地图上选点 ›」，拖动地图把红色准星对准地方，坐标自动回填（保留 5 位小数）
 - ✅ 支持缩放（3–18 级）、跨省跨市拖动、断网时仍可取值（只是没底图）

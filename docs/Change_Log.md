@@ -1893,3 +1893,35 @@ ReadWritePaths=/opt/plantogether
 `r27-map.png`、`r27-itinerary.png`、`r27-budget.png`、`r27-vote.png`、`r27-vote-dialog.png`、
 `r27-vote-cancel-dialog.png`、`r27-checklist.png`、`r27-checklist-dialog.png`、`r27-discussion.png`、
 `r27-discussion-dialog.png`、`r27-links.png`、`r27-font15.png`、`r27-dark.png`。
+
+## 2026-12-19 · 第二十八轮：修复「只能创建一个行程」/ 新建行程点创建没反应
+
+### 问题
+
+测试反馈：账号成功创建一个行程后，再点「新建行程」并点「创建行程」没有反应，像是每个账号只能建一个。
+检查公网后端与数据库：没有「一个账号只能创建一个行程」的限制；`tripRepository.save(trip)` 每次都会新建一条，
+`listTrips()` 也是把 owned + joined 全部返回。问题在客户端。
+
+### 根因与修复
+
+- `MainViewModel.createTrip()` 成功后把 `_createState` 设为 `CreateState.Success`，成功页面的回调只是
+  `navController.popBackStack()`，没有把状态改回 `Idle`。
+- 再次进入 `CreateTripScreen` 时 `LaunchedEffect(createState)` 立刻看到上一次残留的 `Success`，
+  马上执行 `onDone()` 弹栈，新建页面刚出现就被关掉，所以看起来是「点创建没反应」。
+- `CreateTripScreen.kt` 改为：消费到 `Success` 后先 `viewModel.resetCreateState()`，再 `onDone()`；
+  另加 `DisposableEffect(viewModel) { onDispose { viewModel.resetCreateState() } }`，
+  用系统返回键或手势离开新建页时也清掉状态，避免上一次的报错/加载态残留到下一次。
+- 不改后端、接口、数据库；不改其他页面。版本升到 `versionCode 25 / versionName 0.25`，重新打出内置公网地址的 APK。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `gradle testDebugUnitTest assembleDebug`（带公网默认地址） | BUILD SUCCESSFUL |
+| 单元测试 | 26 个全部通过（解析 18 + 地标 8） |
+| 版本号 | `versionCode 25` / `versionName 0.25` |
+| 模拟器 API 37 | 用已有一个行程（`Hangzhou`）的 `tester01` 登录 0.25：首次新建 `FixCheck25` 成功回到列表；再次点「新建行程」仍停留在新建页；继续创建 `FixCheck25B` 成功，列表显示 3 个行程 |
+| 数据清理 | API 删除两个临时回归行程后，`tester01` 只剩原来的 `Hangzhou` 行程 |
+
+截图：`.tools\shots\r28-start.png`、`r28-tester01-list.png`、`r28-create-open.png`、`r28-after-create1.png`、
+`r28-create-second-open.png`、`r28-after-create2.png`。

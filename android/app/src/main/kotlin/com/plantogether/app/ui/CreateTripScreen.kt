@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +53,16 @@ fun CreateTripScreen(
     val createState by viewModel.createState.collectAsStateWithLifecycle()
 
     LaunchedEffect(createState) {
-        if (createState is MainViewModel.CreateState.Success) onDone()
+        if (createState is MainViewModel.CreateState.Success) {
+            // 先消费掉成功状态再返回：否则下次再进「新建行程」时，
+            // LaunchedEffect 会立刻看到上一次的 Success 并马上退出，表现为点创建没反应。
+            viewModel.resetCreateState()
+            onDone()
+        }
+    }
+    // 用系统返回键/手势离开时也清掉上一次的 Error，避免下次进来还挂着旧报错。
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.resetCreateState() }
     }
 
     val loading = createState is MainViewModel.CreateState.Loading
